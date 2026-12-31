@@ -9,7 +9,7 @@ tldr: "Durable acceptance criteria for the visitor-facing Fondue page: sections,
 
 # Fondue site acceptance criteria
 
-Status: draft. Not ratified. These criteria were written before the build, from Patrick's review of https://fondue.specdlc.com/ on 2026-10-19. No build satisfies them yet. They extend the existing cards FONDUE-SITE-1 to FONDUE-SITE-4 in this folder, which stay in force and are not restated here.
+Status: draft. Not ratified, except as amended here: on 2026-12-31 Patrick approved a change of intent for one-level navigation (SITE-5, 6, 7, 8 here, and the SITE-4, 12 and 13 cards). See [navigation.md](../docs/navigation.md). Status: draft for the rest. These criteria were written before the build, from Patrick's review of https://fondue.specdlc.com/ on 2026-10-19. No build satisfies them yet. They extend the existing cards FONDUE-SITE-1 to FONDUE-SITE-4 in this folder, which stay in force and are not restated here.
 
 The work order that introduced this set is [[2026-10-19-fondue-site-0.3]]. That specification retires when its delivery conditions hold. This file stays. Later specifications amend it by id.
 
@@ -36,22 +36,24 @@ One stable failing observation refutes a criterion. A flaky or timed-out run is 
 
 ### Sections
 
-#### FONDUE-SITE-5: Four sections, Cook first
+#### FONDUE-SITE-5: One level of navigation, Recipes first
 
-- **Claim.** The page has four sections reachable by hash: `#cook`, `#recipe`, `#compare`, `#engine`. Each renders on its own without the others' content on screen. Opening `/` with no hash shows `#cook`.
-- **Interface.** The page in a browser; visible DOM text per route.
-- **Forbids.** A cold load of `/` landing anywhere but Cook. The event log or cook.lock visible outside `#engine`.
-- **Permits.** The agent strip (SITE-8) on every section.
-- **Falsifier.** Load each route at 1440 px. Record visible text. The log's `#064`-style lines and lockfile paths appear only on `#engine`. `/` shows Cook.
+Amended 2026-12-31.
+
+- **Claim.** Four primary links, Recipes, List, Cook and More, lead to these screens by hash: `#recipes`, `#recipe`, `#compare`, `#list`, `#trip`, `#cook`, `#more`, `#engine`, `#pantry`, `#plan`, `#prices`, `#catalog`. Exactly one is on screen at a time. Opening `/` with no hash, or an unknown hash, shows `#recipes` by replacement. The browser's Back returns through the screens visited. The older links `#cook`, `#recipe`, `#compare` and `#engine` still work.
+- **Interface.** The page in a browser; visible DOM text per route; browser history.
+- **Forbids.** A cold load of `/` landing anywhere but Recipes. Two screens at once, or a second row of navigation. A tick control outside `#trip`. The event log or cook.lock visible outside `#engine`.
+- **Permits.** A placeholder screen marked Planned that reads and writes nothing. Activity as a sheet over any screen.
+- **Falsifier.** Load each route. Record visible text. The log's `#064`-style lines and lockfile paths appear only on `#engine`. `/` and an unknown hash show Recipes. Follow links, then go Back.
 - **Auxiliaries.** AUX-1, AUX-2.
 
 #### FONDUE-SITE-6: Home-kitchen words outside Under the hood
 
-- **Claim.** On `#cook`, `#recipe` and `#compare`, when every contract check passes, no engine term or identifier is visible. The banned list is: canon, contract, dial, portal, head, lockfile, cook.lock, revision, slot, delta, concept, unchecked, any `p:`, `i:`, `c:` or `g:` id, and any 7+ character hex hash. Words used instead are home-kitchen words, for example "Cook by" for canon, "Other ways to make it" for portal, "Exactly what you used" for cook.lock.
-- **Interface.** Visible DOM text on those three routes, with the seed log and the default profile.
+- **Claim.** On every screen but `#engine`, including Activity and the privacy disclosure, when every contract check passes, no engine term or identifier is visible. The banned list is: canon, contract, dial, portal, head, lockfile, cook.lock, revision, slot, delta, concept, unchecked, any `p:`, `i:`, `c:` or `g:` id, and any 7+ character hex hash. Words used instead are home-kitchen words, for example "Cook by" for canon, "Other ways to make it" for portal, "Exactly what you used" for cook.lock.
+- **Interface.** Visible DOM text on those screens, with the seed log and the default profile.
 - **Forbids.** Any banned term or id in visible text on those routes in the passing state.
 - **Permits.** Banned terms anywhere on `#engine`. A plain-language failure reason when a check fails ("Not really béchamel: no milk"). Recipe authors' own wording inside step text.
-- **Falsifier.** Load each route, take `innerText` of the visible section, match it against the banned list (case-insensitive, word-bounded) and the id and hash patterns. Any hit refutes.
+- **Falsifier.** Load each route, open Activity and the disclosure, take `innerText` of what is visible, match it against the banned list (case-insensitive, word-bounded) and the id and hash patterns. Any hit refutes.
 - **Auxiliaries.** AUX-1, AUX-2, AUX-4.
 
 ### Cooking
@@ -78,7 +80,7 @@ One stable failing observation refutes a criterion. A flaky or timed-out run is 
 
 #### FONDUE-SITE-7: One agent API, two doors
 
-- **Claim.** These tools exist as functions on `window.fondue`: `list_recipes`, `get_sheet`, `get_state`, `load_recipe`, `choose`, `set_pantry`, `start_cook`, `next_step`, `prev_step`, `start_timer`, `stop_timer`, `log_cook`, `publish_fork`, `reset_log`. When `document.modelContext` exists, the same tools are registered there with the same names and input schemas, and the same input produces the same result and the same appended events through either door. `publish_fork` and `reset_log` carry `consequentialHint: true`; the `get_*` and `list_*` tools carry `readOnlyHint: true`.
+- **Claim.** These tools exist as functions on `window.fondue`: `list_recipes`, `get_sheet`, `get_state`, `load_recipe`, `choose`, `set_pantry`, `start_cook`, `next_step`, `prev_step`, `start_timer`, `stop_timer`, `log_cook`, `publish_fork`, `reset_log`. When `document.modelContext` exists, the same tools are registered there with the same names and input schemas, and the same input produces the same result and the same appended events through either door. `publish_fork` and `reset_log` carry `consequentialHint: true`; the `get_*` and `list_*` tools carry `readOnlyHint: true`. `get_state().section` is the current hash without `#`, one of `recipes`, `recipe`, `compare`, `list`, `trip`, `cook`, `more`, `engine`, `pantry`, `plan`, `prices` or `catalog`; the Activity sheet and Get ready leave it unchanged (amended 2026-12-31).
 - **Interface.** `window.fondue`, `document.modelContext.getTools()` and `executeTool()`, the engine's `events`.
 - **Forbids.** A tool on one door and not the other. Different events from the two doors for the same input. A read-only tool that appends an event. The page throwing when neither `document.modelContext` nor `navigator.modelContext` exists.
 - **Permits.** Registering on `navigator.modelContext` only when `document.modelContext` is absent.
@@ -87,11 +89,11 @@ One stable failing observation refutes a criterion. A flaky or timed-out run is 
 
 #### FONDUE-SITE-8: Everything an agent does is visible and undoable
 
-- **Claim.** Every state change a tool makes appends at least one event. Within 250 ms of the call returning, the agent strip shows one plain-language line for it. That line's Undo appends a compensating event, after which `get_sheet` and `get_state` equal what they returned before the tool call. Undo never removes or rewrites an earlier event.
-- **Interface.** `window.fondue`, the agent strip's DOM, `events`.
-- **Forbids.** A state change with no event. A tool call with no strip line. An Undo that leaves the sheet or state different from before, or that shrinks the log.
-- **Permits.** Read-only tools showing no strip line.
-- **Falsifier.** For each state-changing tool: snapshot `get_sheet` and `get_state`, call it, wait 250 ms, find the line, click Undo, compare snapshots, check the event count only grew.
+- **Claim.** Every state change a tool makes appends at least one event. Within 250 ms of the call returning, the page shows one plain-language line for it with its Undo, with Activity closed, and Activity records the same line (amended 2026-12-31). While Activity is open, the marked line there is the feedback. That Undo appends a compensating event, after which `get_sheet` and `get_state` equal what they returned before the tool call. Undo never removes or rewrites an earlier event.
+- **Interface.** `window.fondue`, the DOM of the Undo banner and Activity, `events`.
+- **Forbids.** A state change with no event. A tool call with no visible line. History or connection status pinned on screen at rest. A consent prompt that does not show on the current screen. An Undo that leaves the sheet or state different from before, or that shrinks the log.
+- **Permits.** Read-only tools showing no line. The banner leaving after a few seconds, and counting earlier changes instead of listing them.
+- **Falsifier.** For each state-changing tool: snapshot `get_sheet` and `get_state`, call it, wait 250 ms, find the line, click Undo with Activity closed, compare snapshots, check the event count only grew.
 - **Auxiliaries.** AUX-1, AUX-2.
 
 #### FONDUE-SITE-11: Consequential actions need a person

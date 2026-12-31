@@ -1,0 +1,63 @@
+/* Theme tokens. Engineer is the default. Color mode is independent of design. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fbfbf8, #141618);
+  --panel: light-dark(#fff, #1c1f22);
+  --ink: light-dark(#17191c, #ecedea);
+  --muted: light-dark(#50555b, #b6bdc3);
+  --rule: light-dark(#c5c8ca, #494f54);
+  --soft: light-dark(#eeefeb, #282d31);
+  --attend: light-dark(#ae3514, #ff926e);
+  --ok: light-dark(#286442, #79d4a2);
+  --variant: light-dark(#795000, #ebc271);
+  --bad: light-dark(#843282, #e49de2);
+  --pick: light-dark(#dde7f2, #22354a);
+  --pick-ink: light-dark(#194674, #bad9fc);
+  --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --body: 'Barlow', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  --body-size: 1rem;
+  --recipe-font: var(--body);
+  --recipe-size: 1.0625rem;
+  --meta-size: .875rem;
+  --service-weight: 400;
+  --instruction-size: 1.3125rem;
+  --leading: 1.45;
+  --tracking: .12em;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --radius: 0px;
+  --target: 48px;
+  --row-space: var(--space-1);
+  --flow: var(--space-3);
+  --highlight-time: 600ms;
+  --cue-weight: 400;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+/* Host gives recipe names and service details more room. */
+:root[data-design="host"] {
+  --bg: light-dark(#faf5ec, #191e1b);
+  --panel: light-dark(#fffdf8, #242b26);
+  --ink: light-dark(#193f34, #f5ead6);
+  --muted: light-dark(#555e50, #c5c8b8);
+  --rule: light-dark(#cdc6b5, #536258);
+  --soft: light-dark(#efe9da, #303c34);
+  --pick: light-dark(#dcecdf, #294738);
+  --pick-ink: light-dark(#164c37, #b9f4ce);
+  --attend: light-dark(#963d20, #ffac87);
+  --display: Georgia, 'Liberation Serif', serif;
+  --recipe-font: var(--display);
+  --recipe-size: 1.25rem;
+  --radius: 12px;
+  --row-space: var(--space-2);
+  --flow: var(--space-4);
+  --tracking: .06em;
+  --cue-weight: 600;
+  --meta-size: 1rem;
+  --service-weight: 700;
+}
+/* End theme tokens */

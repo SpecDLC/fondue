@@ -2,175 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- WebMCP origin trial: Patrick pastes the registered token into content="". Do not invent one. -->
 <meta http-equiv="origin-trial" content="">
 <title>Fondue Prototype</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
 <style>
-/* Layout: four sections behind a hash router: Cook, Make it yours, Compare & share, Under the hood. */
-:root {
-  --bg: #FBFBF8; --panel: #FFFFFF; --ink: #17191C; --muted: #50555B; --rule: #D6D8DA; --soft: #EEEFEB;
-  --attend: #C8411B; --ok: #2F6F4E; --variant: #8A5A00; --bad: #8E3B8C; --pick: #DDE7F2; --pick-ink: #1F4E80;
-  --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
-  --body: 'Barlow', system-ui, sans-serif;
-  --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
-}
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #141618; --panel: #1C1F22; --ink: #ECEDEA; --muted: #A5AAB0; --rule: #33373B; --soft: #23272A;
-  --attend: #FF7A52; --ok: #6CC596; --variant: #E3B256; --bad: #D88BD6; --pick: #22354A; --pick-ink: #A9CBF0; color-scheme: dark } }
-:root[data-theme="dark"] {
-  --bg: #141618; --panel: #1C1F22; --ink: #ECEDEA; --muted: #A5AAB0; --rule: #33373B; --soft: #23272A;
-  --attend: #FF7A52; --ok: #6CC596; --variant: #E3B256; --bad: #D88BD6; --pick: #22354A; --pick-ink: #A9CBF0; color-scheme: dark }
-
-body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.4; }
-.wrap { max-width: 1440px; margin: 0 auto; padding-inline: 20px; padding-block: 20px 40px; display: flex; flex-direction: column; gap: 18px; }
-h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
-h1 { font-size: 40px; line-height: 1; letter-spacing: -.005em; }
-h2 { font-size: 15px; letter-spacing: .14em; text-transform: uppercase; border-bottom: 2px solid var(--ink); padding-bottom: 4px; }
-.cap { font-family: var(--display); font-weight: 600; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-.muted { color: var(--muted); }
-header.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; border-bottom: 3px solid var(--ink); padding-bottom: 8px; }
-.brand { font-family: var(--display); font-size: 30px; line-height: 1; letter-spacing: .01em; }
-#nav { display: flex; flex: 1 1 380px; max-width: 640px; border: 1px solid var(--ink); }
-#nav a { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; text-align: center; min-height: 44px; padding: 2px 6px; font: 600 14px var(--body); border-right: 1px solid var(--rule); background: var(--panel); color: var(--ink); text-decoration: none; }
-#nav a:last-child { border-right: 0; }
-#nav a[aria-current="page"] { background: var(--ink); color: var(--bg); }
-#nav a:focus-visible { outline: 3px solid var(--pick-ink); outline-offset: 1px; }
-.stats { display: flex; flex-wrap: wrap; border: 1px solid var(--ink); }
-.stats div { padding: 6px 12px; display: flex; flex-direction: column; border-right: 1px solid var(--rule); }
-.stats div:last-child { border-right: 0; }
-.stats b { font-family: var(--mono); font-size: 17px; }
-.grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: start; }
-@media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
-/* The privacy note: in full on wide screens, one tappable line on phones (it opens in place). */
-#privacy-box { margin: 8px 0 0; }
-#privacy-box > summary { cursor: pointer; min-height: 24px; }
-@media (min-width: 761px) { #privacy-box > summary { display: none; } }
-.cmp { display: flex; flex-direction: column; gap: 28px; }
-.cmp2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
-@media (max-width: 900px) { .cmp2 { grid-template-columns: minmax(0, 1fr); } }
-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.field { display: flex; flex-direction: column; gap: 6px; }
-.seg { display: flex; flex-wrap: wrap; border: 1px solid var(--ink); }
-.seg button { flex: 1 1 auto; font: 600 14px var(--body); padding: 8px 10px; min-height: 40px; border: 0; border-right: 1px solid var(--rule); background: var(--panel); color: var(--ink); cursor: pointer; }
-.seg button:last-child { border-right: 0; }
-.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
-select, input[type=text] { font: 15px var(--body); padding: 7px 8px; border: 1px solid var(--ink); background: var(--panel); color: var(--ink); min-height: 40px; width: 100%; box-sizing: border-box; }
-label.chk { display: flex; gap: 8px; align-items: center; font-size: 15px; min-height: 32px; }
-label.chk input { width: 18px; height: 18px; accent-color: var(--ink); }
-button.act { font: 600 14px var(--body); padding: 6px 12px; min-height: 36px; border: 1px solid var(--ink); background: var(--panel); color: var(--ink); cursor: pointer; }
-button.act.primary { background: var(--ink); color: var(--bg); }
-button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--pick-ink); outline-offset: 1px; }
-.note { font-size: 13px; color: var(--muted); }
-
-/* the sheet */
-.node { border-top: 2px solid var(--ink); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
-.node .node { border-top-width: 1px; margin-left: 14px; padding-left: 12px; border-left: 3px solid var(--rule); }
-.nhead { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
-.nname { font-family: var(--display); font-weight: 700; font-size: 24px; line-height: 1.05; }
-.node .node .nname { font-size: 19px; }
-.badge { font-family: var(--mono); font-size: 11px; font-weight: 700; padding: 1px 6px; border: 1px solid currentColor; white-space: nowrap; }
-.lvl { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.st-ok { color: var(--ok); } .st-deviates { color: var(--variant); } .st-violates, .st-blocked { color: var(--bad); } .st-unchecked { color: var(--muted); }
-.attend { color: var(--attend); font-weight: 600; }
-.slots { display: flex; flex-direction: column; }
-.slot { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 4px 10px; padding: 5px 0; border-bottom: 1px solid var(--soft); align-items: baseline; }
-.slot .qty { font-family: var(--mono); font-weight: 700; font-size: 13px; text-align: right; }
-.slot .what { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; min-width: 0; }
-.slot.dropped { opacity: .55; }
-.slot.dropped .what > span:first-child { text-decoration: line-through; }
-.via { font-family: var(--mono); font-size: 11px; color: var(--muted); }
-.sub { color: var(--pick-ink); font-weight: 700; }
-.ask { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; background: var(--pick); color: var(--pick-ink); padding: 6px 8px; }
-.ask select { width: auto; min-height: 34px; }
-.steps { display: flex; flex-direction: column; }
-.step { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--soft); }
-.step .v { font-family: var(--display); font-weight: 700; font-size: 16px; letter-spacing: .03em; }
-.step .t { font-family: var(--mono); font-size: 12px; text-align: right; color: var(--muted); padding-top: 2px; }
-.deltas { display: flex; flex-direction: column; gap: 4px; }
-.delta { font-size: 13px; border: 1px dashed var(--ink); padding: 4px 8px; }
-.fold { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; border: 2px solid var(--ink); padding: 6px 10px; background: var(--panel); cursor: pointer; font: inherit; color: inherit; text-align: left; width: 100%; }
-.fold b { font-size: 16px; }
-
-/* other ways to make it: cards, so the Rate buttons can wrap instead of overflowing */
-.opts { display: flex; flex-direction: column; }
-.opt { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid var(--rule); padding: 10px 8px; }
-.opt.chosen { background: var(--pick); }
-.opt > div { min-width: 0; }
-.o-main { flex: 1 1 260px; display: flex; flex-direction: column; gap: 3px; }
-.o-score { flex: 0 1 150px; font-family: var(--mono); }
-.o-rate { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; }
-.o-use { flex: 0 0 72px; }
-.rate { display: flex; flex-wrap: wrap; gap: 3px; }
-.rate button { font: 700 14px var(--mono); width: 34px; height: 36px; border: 1px solid var(--ink); background: var(--panel); color: var(--ink); cursor: pointer; }
-.rate button:hover { background: var(--soft); }
-pre { font-family: var(--mono); font-size: 12px; line-height: 1.55; margin: 0; padding: 12px; background: var(--soft); overflow-x: auto; }
-.lockline.changed { background: var(--pick); color: var(--pick-ink); }
-.bottom { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 28px; margin-top: 18px; }
-@media (max-width: 900px) { .bottom { grid-template-columns: minmax(0, 1fr); } }
-.toast { min-height: 20px; font-size: 13px; font-family: var(--mono); }
-.toast.err { color: var(--bad); }
-.diff { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
-.boot { padding: 20px; border: 2px dashed var(--ink); }
-@media (prefers-reduced-motion: no-preference) { .lockline.changed { transition: background .6s; } }
-
-/* cook · the first screen */
-.ck { display: flex; flex-direction: column; gap: 10px; }
-.ck-bar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 3px solid var(--ink); padding-bottom: 6px; }
-.ck-bar b { font-family: var(--display); font-size: 26px; letter-spacing: .01em; }
-.tabs { display: flex; border: 1px solid var(--ink); }
-.tabs button { flex: 1 1 0; font: 600 14px var(--body); min-height: 44px; border: 0; border-right: 1px solid var(--rule); background: var(--panel); color: var(--ink); cursor: pointer; }
-.tabs button:last-child { border-right: 0; }
-.tabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); }
-.ck-pane { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.ck-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 13px; color: var(--muted); }
-.ck-bars { display: flex; gap: 3px; }
-.ck-bars i { flex: 1 1 0; height: 5px; background: var(--rule); }
-.ck-bars i.done { background: var(--ink); }
-.ck-bars i.now { background: var(--attend); }
-.ck-step { border: 2px solid var(--ink); background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.ck-verb { font-family: var(--display); font-weight: 700; font-size: 30px; line-height: 1; letter-spacing: .03em; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-.ck-text { font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
-.ck-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.ck-timer { font: 700 17px var(--body); min-height: 48px; flex: 1 1 auto; border: 2px solid var(--ink); background: var(--panel); color: var(--ink); cursor: pointer; padding: 6px 12px; }
-.ck-timer.run { background: var(--ink); color: var(--bg); }
-.ck-timer.up { background: var(--attend); border-color: var(--attend); color: #fff; }
-.ck-cue { font-size: 16px; }
-.ck-next { font-size: 14px; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 6px; }
-.ck-nav { display: flex; gap: 8px; }
-.ck-nav button { flex: 1 1 0; min-height: 48px; font-size: 16px; }
-.ck-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.ck-list li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--soft); align-items: baseline; }
-.ck-list li.pick { grid-template-columns: minmax(0, 1fr) auto; }
-.ck-list .q { font: 700 13px var(--mono); text-align: right; }
-.ck-list label { display: flex; gap: 8px; align-items: baseline; min-height: 32px; }
-.ck-rate { display: flex; gap: 6px; flex-wrap: wrap; }
-.ck-rate button { min-width: 48px; min-height: 48px; font: 700 18px var(--mono); border: 1px solid var(--ink); background: var(--panel); color: var(--ink); cursor: pointer; }
-.ck textarea { font: 13px var(--mono); width: 100%; box-sizing: border-box; min-height: 90px; border: 1px solid var(--ink); background: var(--panel); color: var(--ink); padding: 6px; }
-.ck-paste { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 6px 0; }
-.ck-paste textarea { flex: 1 1 240px; }
-.ck-paste-err { flex: 1 1 200px; margin: 0; }
-.ck details { border-top: 1px solid var(--rule); padding-top: 6px; }
-.ck summary { cursor: pointer; font-weight: 600; min-height: 32px; }
-
-/* agent strip */
-#agent { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--panel); border-top: 3px solid var(--ink); padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 4px; max-width: 100vw; box-sizing: border-box; }
-.ag-head { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
-.ag-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); box-sizing: border-box; }
-#agent.on .ag-dot { background: var(--ok); border-color: var(--ok); }
-#ag-confirm:empty { display: none; }
-.ag-ask { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 6px 8px; border: 2px solid var(--attend); font-size: 14px; font-weight: 600; }
-.ag-ask button { min-height: 36px; padding: 2px 14px; }
-#ag-lines { list-style: none; margin: 0; padding: 0; max-height: 108px; overflow-y: auto; display: flex; flex-direction: column; }
-#ag-lines li { display: flex; gap: 8px; align-items: center; justify-content: space-between; min-height: 36px; border-top: 1px solid var(--soft); font-size: 14px; }
-#ag-lines li span { min-width: 0; overflow-wrap: anywhere; }
-#ag-lines li.undone span { text-decoration: line-through; color: var(--muted); }
-#ag-lines button { min-height: 32px; padding: 2px 12px; }
-body { padding-bottom: var(--ag-h, 44px); }
-[hidden] { display: none !important; }
+/* __TOKENS_CSS__ */
+/* __COMPONENTS_CSS__ */
 </style>
 </head>
 <body>
@@ -178,29 +18,43 @@ body { padding-bottom: var(--ag-h, 44px); }
 <div class="wrap">
   <header class="top">
     <b class="brand">Fondue</b>
-    <nav id="nav" aria-label="Sections">
-      <a href="#cook" data-route="cook">Cook</a>
-      <a href="#recipe" data-route="recipe">Make it yours</a>
-      <a href="#compare" data-route="compare">Compare &amp; share</a>
-      <a href="#engine" data-route="engine">Under the hood</a>
-    </nav>
+    <div class="title"><h1 id="screen-title">Recipes</h1><span id="progress" class="progress" aria-live="polite"></span></div>
+    <div data-tpl="nav"></div>
+    <button type="button" class="act activity-btn" data-open="activity" id="activity-btn"><span class="ag-dot" aria-hidden="true"></span>Activity</button>
   </header>
-  <details id="privacy-box" class="privacy" open>
-    <summary class="note">Privacy: what this page keeps and measures</summary>
-    <p class="note" id="privacy" style="margin:8px 0 0;max-width:75ch">Recipes and choices stay in this browser. The only server-side measurement is Cloudflare Web Analytics, and it is there to improve the product. A review saw the beacon send the page path, referrer, browser and OS, country, and page-load timings. Cloudflare says Web Analytics uses no cookies or localStorage for tracking and does not fingerprint visitors. A visitor who wants no analytics can run <span class="mono">./build.sh</span> and open the self-contained page locally. Cloudflare does not add the beacon there. Fonts still load from the font host unless they are self-hosted.</p>
-  </details>
   <div class="toast" id="toast" role="status"></div>
 
   <div id="boot" class="boot">Loading the WASM engine…</div>
 
-  <main class="ck" hidden id="sec-cook" aria-label="Cook">
-    <div class="tabs" role="tablist" id="ck-tabs">
-      <button type="button" role="tab" data-tab="recipe" id="tab-recipe">Recipe</button>
+  <main id="views" class="views">
+  <div class="ck" id="sec-recipes" hidden><div class="ck-pane" id="rc-pane"></div></div>
+  <div class="ck" id="sec-list" hidden><div class="ck-pane" id="ls-pane"></div></div>
+  <div class="ck" id="sec-trip" hidden><div class="ck-pane" id="tr-pane"></div></div>
+  <div class="ck" id="sec-cook" hidden>
+    <div class="tabs" role="tablist" id="ck-tabs" aria-label="Cooking phase">
       <button type="button" role="tab" data-tab="ready" id="tab-ready">Get ready</button>
-      <button type="button" role="tab" data-tab="cook" id="tab-cook">Cook</button>
+      <button type="button" role="tab" data-tab="steps" id="tab-cook">Steps</button>
     </div>
     <div class="ck-pane" id="ck-pane" role="tabpanel"></div>
-  </main>
+  </div>
+
+  <div class="more" id="sec-more" hidden>
+    <ul class="menu">
+      <li><a href="#engine">Under the hood<span class="note">Diagnostics</span></a></li>
+      <li><a href="#pantry">Pantry<span class="badge">Planned</span></a></li>
+      <li><a href="#plan">Meal planning<span class="badge">Planned · v2</span></a></li>
+      <li><a href="#prices">Prices<span class="badge">Planned</span></a></li>
+      <li><a href="#catalog">Product catalog<span class="badge">Planned</span></a></li>
+    </ul>
+    <details id="privacy-box" class="privacy">
+      <summary class="note">Privacy: what this page keeps and measures</summary>
+      <p class="note" id="privacy" style="margin:8px 0 0;max-width:75ch">Recipes, choices and the cooking times you record stay in this browser. The only server-side measurement is Cloudflare Web Analytics, and it is there to improve the product. A review saw the beacon send the page path, referrer, browser and OS, country, and page-load timings. Cloudflare says Web Analytics uses no cookies or localStorage for tracking and does not fingerprint visitors. A visitor who wants no analytics can run <span class="mono">./build.sh</span> and open the self-contained page locally. Cloudflare does not add the beacon there. Fonts still load from the font host unless they are self-hosted.</p>
+    </details>
+  </div>
+  <div id="sec-pantry" data-planned="pantry" hidden></div>
+  <div id="sec-plan" data-planned="plan" hidden></div>
+  <div id="sec-prices" data-planned="prices" hidden></div>
+  <div id="sec-catalog" data-planned="catalog" hidden></div>
 
   <div class="grid" id="sec-recipe" hidden>
     <section aria-labelledby="h-mine">
@@ -259,7 +113,7 @@ body { padding-bottom: var(--ag-h, 44px); }
   <div id="sec-engine" hidden>
     <section aria-labelledby="h-hood">
       <h2 id="h-hood">Under the hood</h2>
-      <p class="note" style="margin:0;max-width:75ch">Fondue prototype 0.3 · Rust → WASM · event-sourced. One recipe graph, replayed from an event log inside your browser. Change the canon or the contract dial and watch the sheet, the lockfile and the log respond. Recipes and choices stay in this browser.</p>
+      <p class="note" style="margin:0;max-width:75ch">Fondue prototype 0.3 · Rust → WASM · event-sourced. One recipe graph, replayed from an event log inside your browser. Change the canon or the contract dial and watch the sheet, the lockfile and the log respond. Recipes, choices and the cooking times you record stay in this browser. <a href="#more" data-privacy>Privacy</a></p>
       <div class="stats" aria-live="polite">
         <div><span class="cap">Events</span><b id="s-events">–</b></div>
         <div><span class="cap">Revisions</span><b id="s-revs">–</b></div>
@@ -267,6 +121,7 @@ body { padding-bottom: var(--ag-h, 44px); }
         <div><span class="cap">Engine</span><b id="s-wasm">–</b></div>
       </div>
       <div class="field" style="max-width:420px"><span class="cap">Contract dial</span><div class="seg" id="dial-e"></div></div>
+      <ol id="hood-lines" aria-label="Latest changes"></ol>
     </section>
     <div class="bottom">
       <section aria-labelledby="h-lock">
@@ -281,12 +136,52 @@ body { padding-bottom: var(--ag-h, 44px); }
       </section>
     </div>
   </div>
+  </main>
+  <footer class="app-foot"><a href="#more" data-privacy>Privacy</a></footer>
 </div>
-<aside id="agent" hidden aria-label="Agent activity">
-  <div class="ag-head"><span class="ag-dot" aria-hidden="true"></span><span id="ag-status" role="status">No agent connected</span></div>
+<div data-tpl="sheet"></div>
+<div id="dock">
   <div id="ag-confirm" role="alert"></div>
+  <div id="undo-banner" role="status" hidden></div>
+</div>
+
+<!-- Shell fragments. The page clones them below; Storybook reads this file as text and clones the same ones. -->
+<template id="tpl-nav">
+<nav id="nav" aria-label="Sections">
+  <a href="#recipes" data-area="recipes">Recipes</a>
+  <a href="#list" data-area="list">List</a>
+  <a href="#cook" data-area="cook">Cook</a>
+  <a href="#more" data-area="more">More</a>
+</nav>
+</template>
+<template id="tpl-sheet">
+<dialog id="agent" aria-labelledby="ag-title">
+  <div class="sheet-head"><h2 id="ag-title">Activity</h2><button type="button" class="act" data-close>Close</button></div>
+  <div class="ag-head"><span class="ag-dot" aria-hidden="true"></span><span id="ag-status" role="status">No agent connected</span></div>
+  <span class="sr" id="ag-new" role="status"></span>
   <ol id="ag-lines" aria-label="What you and the agent changed"></ol>
-</aside>
+</dialog>
+</template>
+<template id="tpl-planned">
+<div class="planned">
+  <p><span class="badge" data-slot="badge">Planned</span></p>
+  <p class="empty" data-slot="body"></p>
+  <p class="note">Nothing here reads or changes your data yet.</p>
+  <a class="act" href="#more">Back to More</a>
+</div>
+</template>
+<template id="tpl-undo">
+<div class="undo">
+  <button type="button" class="undo-more" data-slot="more" data-open="activity"></button>
+  <div class="undo-latest"><span data-slot="latest"></span><button type="button" class="act primary" data-slot="undo">Undo</button></div>
+</div>
+</template>
+<template id="tpl-untick">
+<div class="untick" role="group" aria-labelledby="untick-q">
+  <b id="untick-q" data-slot="question"></b>
+  <span class="ck-row"><button type="button" class="act" data-act="gr-untick-no">Cancel</button> <button type="button" class="act primary" data-act="gr-untick-yes">Untick</button></span>
+</div>
+</template>
 
 <script>
 const WASM_B64 = "__WASM_B64__";
@@ -298,6 +193,20 @@ const MAC = "p:mac-and-cheese-nana";
 let X, BIN, enc = new TextEncoder(), dec = new TextDecoder();
 let root = "g:sunday-dinner", lastLock = [], unfolded = new Set(), seedJson = "";
 const $ = (id) => document.getElementById(id);
+const fragment = (name) => $("tpl-" + name).content.firstElementChild.cloneNode(true);
+for (const at of document.querySelectorAll("[data-tpl]")) at.replaceWith(fragment(at.dataset.tpl));
+const PLANNED = {
+  pantry: ["Planned", "Will show what you have in stock, let you correct an amount, and mark something opened or running low. This is your stock, separate from the pantry defaults on Make it yours."],
+  plan: ["Planned · v2", "Will let you plan servings and move or skip a meal."],
+  prices: ["Planned", "Will show prices you have seen by unit, store and date, and let you correct one."],
+  catalog: ["Planned", "Will show a product's code, where its facts came from and whether they were checked. Who bought it and what it cost stay out."],
+};
+for (const at of document.querySelectorAll("[data-planned]")) {
+  const el = fragment("planned"), [badge, body] = PLANNED[at.dataset.planned];
+  el.querySelector('[data-slot="badge"]').textContent = badge;
+  el.querySelector('[data-slot="body"]').textContent = body;
+  at.append(el);
+}
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 function readOut(p) {
@@ -348,6 +257,10 @@ function segmented(el, items, current, onPick) {
 
 const short = (r) => r.slice(0, 7);
 const mins = (m) => (Math.round(m * 10) / 10) + " min";
+/* A step nobody times carries an estimate, and every figure that includes one says so. */
+const span = (low, high) => (high > low ? Math.round(low) + "–" + Math.round(high) : String(Math.round(low)));
+const estimateText = (e) => (e.high > e.low ? span(e.low, e.high) : "about " + Math.round(e.low)) + " min";
+const nodeTime = (n) => (n.total_max_mins > n.total_mins ? span(n.total_mins, n.total_max_mins) + " min, part estimated" : mins(n.total_mins));
 /* Words on screen: the engine keeps its names; the page says them the home-kitchen way. */
 const CANON_NAMES = { home: "Home kitchen", classical: "Classic French", none: "Anything goes", "public-standards": "food-safety basics" };
 const canonName = (id) => CANON_NAMES[id] || String(id).replace(/[-_]/g, " ");
@@ -378,7 +291,7 @@ function renderNode(n, ctx) {
   const attend = n.attend.length ? `<span class="attend">▲ Stay close ×${n.attend.length}</span>` : "";
   if (n.folded && !unfolded.has(ctx)) {
     return `<button type="button" class="fold" data-unfold="${esc(ctx)}" aria-expanded="false"><b>▸ ${esc(n.name)}</b>
-      <span class="mono">${esc(n.yields)} · ${mins(n.total_mins)}</span>
+      <span class="mono">${esc(n.yields)} · ${nodeTime(n)}</span>
       ${n.attend.map((a) => `<span class="attend">▲ ${esc(plain(a.verb))}</span>`).join(" ")}
       <span class="note">I know this one · tap to open</span></button>`;
   }
@@ -386,7 +299,7 @@ function renderNode(n, ctx) {
     <span class="badge lvl">${esc(levelText(n.level))}</span>
     <span class="note">by ${esc(n.author)}</span>
     ${n.brand ? `<span class="badge">${esc(n.brand)}</span>` : ""}
-    ${isPrep ? `<span class="mono">${esc(n.yields)}${n.yields ? " · " : ""}${mins(n.total_mins)}</span>` : ""} ${attend}
+    ${isPrep ? `<span class="mono">${esc(n.yields)}${n.yields ? " · " : ""}${nodeTime(n)}</span>` : ""} ${attend}
     ${n.folded ? `<button type="button" class="act" data-refold="${esc(ctx)}">I know this one</button>` : ""}</div>`;
   if (n.kind === "item" && Object.keys(n.facts).length) h += `<div class="note mono">${esc(fmtFacts(n.facts))}</div>`;
   if (n.deltas.length) h += `<div class="deltas">${n.deltas.map((d) => `<div class="delta">Because you picked this: ${esc(d)}</div>`).join("")}</div>`;
@@ -415,7 +328,7 @@ function renderNode(n, ctx) {
     h += `</div>`;
   }
   if (n.steps.length) {
-    h += `<div class="steps">` + n.steps.map((st) => `<div class="step"><span class="t">${st.mins} min</span>
+    h += `<div class="steps">` + n.steps.map((st) => `<div class="step"><span class="t">${st.estimate ? "est. " + estimateText(st.estimate) : st.mins + " min"}</span>
       <div><span class="v">${esc(plain(st.verb))}</span> ${esc(st.text)} ${st.attend ? `<span class="attend">▲ Stay close</span>` : ""}
       ${st.cue ? `<span class="note">· ready when ${esc(st.cue)}</span>` : ""}</div></div>`).join("") + `</div>`;
   }
@@ -432,8 +345,8 @@ function render() {
   renderCook();
   const p = profile();
   segmented($("zoom"), ZOOMS, root, (v) => { root = v; render(); });
-  segmented($("dial"), [["off", "Relaxed"], ["advise", "Point it out"], ["enforce", "Stick to it"]], p.dial, (v) => pref({ op: "dial", dial: v }));
-  segmented($("dial-e"), [["off", "Off"], ["advise", "Advise"], ["enforce", "Enforce"]], p.dial, (v) => pref({ op: "dial", dial: v }));
+  segmented($("dial"), [["off", "Relaxed"], ["advise", "Point it out"], ["enforce", "Stick to it"]], p.dial, (v) => humanAct(() => dialAct({ dial: v })));
+  segmented($("dial-e"), [["off", "Off"], ["advise", "Advise"], ["enforce", "Enforce"]], p.dial, (v) => humanAct(() => dialAct({ dial: v })));
   $("canon").value = p.canons.find((c) => c !== "public-standards") || "none";
   $("std").checked = p.canons.includes("public-standards");
   $("p-butter").value = p.pantry["c:butter"] || "";
@@ -493,6 +406,8 @@ function render() {
       : e.type === "pref" ? `${e.cook}: ${e.set.op} ${JSON.stringify(Object.fromEntries(Object.entries(e.set).filter(([k]) => k !== "op")))}`
       : e.type === "cook_log" ? `${e.cook} rated ${e.node}@${short(e.rev)} ${e.rating}`
       : e.type === "session" ? `${e.cook}: ${e.session.active ? "cooking " + e.session.recipe + " step " + (e.session.step + 1) : e.session.recipe || "no recipe open"}`
+      : e.type === "shop" ? `${e.cook}: grocery list [${e.list.map((l) => l.recipe + " x" + l.batches).join(", ")}]`
+      : e.type === "time_log" ? `${e.cook} took ${e.mins} min: ${e.node}@${short(e.rev)} ${e.step ? "one step" : "whole recipe"}`
       : e.type === "retract" ? `took back #${e.seq}`
       : e.type === "edit" ? `${e.by === "agent" ? "agent" : e.by}: ${e.text}`
       : e.type === "undo" ? `undoes: #${String(e.undoes).padStart(3, "0")} ${(log[e.undoes] && log[e.undoes].text) || ""}`
@@ -506,7 +421,8 @@ function render() {
 function resetLog() {
   const was = call({ op: "events" });
   try { localStorage.removeItem("fondue.log.v2"); localStorage.removeItem("fondue.log.v2.previous"); } catch (e) {}
-  call({ op: "load", events: JSON.parse(seedJson) }); lastLock = []; unfolded.clear(); agent.lines = []; ui.finished = null; ui.tab = null;
+  setTicks({}); ui.batches = {}; ui.byHand = false;
+  call({ op: "load", events: JSON.parse(seedJson) }); lastLock = []; unfolded.clear(); agent.lines = []; ui.finished = null; ui.phase = "steps";
   // What the reset took away, as events to add back after the seed (the log always starts with the seed).
   const seedLen = JSON.parse(seedJson).length;
   const tail = was.slice(seedLen);
@@ -521,7 +437,7 @@ function resetBackup() { try { const r = JSON.parse(localStorage.getItem(RESET_K
 function undoReset() {
   const r = resetBackup(); if (!r) return;
   if (call({ op: "events" }).length !== r.seedLen) { toast("The reset can't be undone: there are changes since. Nothing was changed.", true); return; }
-  try { for (const e of r.tail) rawAppend(e); localStorage.removeItem(RESET_KEY); refreshNames(); toast("Reset undone."); }
+  try { for (const e of r.tail) rawAppend(e); localStorage.removeItem(RESET_KEY); if (banner.known) baselineBanner(); refreshNames(); toast("Reset undone."); }
   catch (e) { call({ op: "load", events: lastGoodLog() }); toast("The reset can't be undone: " + e.message, true); }
   render();
 }
@@ -562,35 +478,56 @@ function publishFork({ name, ratio, fat }, loud) {
 }
 
 function wire() {
-  $("canon").onchange = () => pref({ op: "canons", canons: [$("canon").value, ...($("std").checked ? ["public-standards"] : [])] });
+  $("canon").onchange = () => humanAct(() => canonAct({ canon: $("canon").value, standards: $("std").checked }));
   $("std").onchange = $("canon").onchange;
-  const pantry = (id, concept) => $(id).onchange = () => pref({ op: "pantry", concept, node: $(id).value || null });
+  const pantry = (id, concept) => $(id).onchange = () => humanAct(() => acts.pantry({ concept, item: $(id).value || null }));
   pantry("p-butter", "c:butter"); pantry("p-cheese", "c:melting-cheese");
   $("p-milk").onchange = () => { const bech = usingBechamel(); if (bech) pref({ op: "choose", key: bech + "/liquid", node: $("p-milk").value || null }); };
-  $("know").onchange = () => pref({ op: "know", concept: "c:bechamel", on: $("know").checked });
+  $("know").onchange = () => humanAct(() => knowAct({ concept: "c:bechamel", on: $("know").checked }));
   document.addEventListener("click", (ev) => {
     const b = ev.target.closest("button"); if (!b) return;
     if (b.dataset.unfold) { unfolded.add(b.dataset.unfold); render(); }
     else if (b.dataset.refold) { unfolded.delete(b.dataset.refold); render(); }
     else if (b.dataset.keep) { const sel = document.querySelector(`select[data-choose="${CSS.escape(b.dataset.keep)}"]`); pref({ op: "choose", key: b.dataset.keep, node: sel.value }); toast("Saved. We'll remember this pick."); }
     else if (b.dataset.use) { pref({ op: "choose", key: MAC + "/sauce", node: b.dataset.use }); toast("Mac and cheese now uses " + nameOf(b.dataset.use)); }
-    else if (b.dataset.rate) { humanAct(() => { const r = acts.rate(b.dataset.rate, b.dataset.rev, +b.dataset.r); toast(`Rated ${b.dataset.r}. The order is updated.`); return r; }); }
+    else if (b.dataset.rate) { humanAct(() => { const r = rateAct({ id: b.dataset.rate, rev: b.dataset.rev, rating: +b.dataset.r }); toast(`Rated ${b.dataset.r}. The order is updated.`); return r; }); }
   });
   $("fork").onsubmit = (ev) => { ev.preventDefault(); const r = publishFork({ name: $("f-name").value, ratio: +$("f-ratio").value, fat: $("f-fat").value }, true); if (r.ok) { record(COOK, r); render(); } };
   $("reset").onclick = () => resetLog();
 }
 
 /* ===== cook: session in the log, the agent strip, and window.fondue ===== */
-/* ---- the four sections, by hash. UI only: moving between them is not an event. ---- */
-const ROUTES = ["cook", "recipe", "compare", "engine"];
-let route = "cook";
+/* ---- the screens, by hash. UI only: moving between them is not an event, and native Back is the only history. ---- */
+const SCREENS = {
+  recipes: ["Recipes", "recipes"], recipe: ["Recipes", "recipes"], compare: ["Recipes", "recipes"],
+  list: ["Shopping list", "list"], trip: ["Store trip", "list"], cook: ["Cook", "cook"],
+  more: ["More", "more"], engine: ["More", "more"], pantry: ["Pantry", "more"], plan: ["Meal planning", "more"], prices: ["Prices", "more"], catalog: ["Product catalog", "more"],
+};
+const ROUTES = Object.keys(SCREENS);
+let route = "recipes", routed = false;
 function showRoute() {
   const h = location.hash.replace(/^#/, "");
-  route = ROUTES.includes(h) ? h : "cook";
+  const next = ROUTES.includes(h) ? h : "recipes";
+  if (next !== h) history.replaceState(null, "", "#" + next);
+  if (routed && next === route) return;
+  routed = true; route = next; ui.msg = ""; ui.fromRecipes = false; ui.unticking = false;
+  closeActivity();
   for (const r of ROUTES) $("sec-" + r).hidden = r !== route;
-  document.querySelectorAll("#nav a").forEach((a) => { if (a.dataset.route === route) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  const [title, area] = SCREENS[route];
+  $("screen-title").textContent = title;
+  document.querySelectorAll("#nav a").forEach((a) => { if (a.dataset.area === area) a.setAttribute("aria-current", route === area ? "page" : "true"); else a.removeAttribute("aria-current"); });
+  markPrint();
+  renderCook();
   window.scrollTo(0, 0);
 }
+function goTo(hash) { location.hash = hash; showRoute(); }
+/* Printing List or Trip prints the grocery list and nothing else. */
+function markPrint() { document.body.dataset.print = route === "list" || route === "trip" ? "grocery" : ""; }
+/* A cook started from the recipe moves to Cook. A shopper mid-aisle is left where they are. */
+function openCook() { ui.phase = "steps"; if (route === "recipes") { goTo("#cook"); ui.fromRecipes = true; } }
+/* Undoing that start puts the screen back too, so what was there before the call is there again. */
+function closeCook() { if (ui.fromRecipes && route === "cook" && !sess().active) { history.replaceState(null, "", "#recipes"); showRoute(); } }
+
 const AGENT_MS = 10 * 60 * 1000;
 const PLAIN = { SWEAT: "SOFTEN", MONTER: "STIR IN", DEGLAZE: "SCRAPE THE PAN" };
 const plain = (v) => PLAIN[String(v).toUpperCase()] || String(v).toUpperCase();
@@ -632,7 +569,7 @@ function cookText(st) {
   }
   return text;
 }
-const ui = { tab: null, finished: null, msg: "", serve: "", paste: "", pasteErr: "", ready: new Set(), wasActive: false };
+const ui = { phase: "steps", finished: null, msg: "", serve: "", paste: "", pasteErr: "", url: "", ready: new Set(), wasActive: false, batches: {}, byHand: false, unticking: false, took: { step: "", mins: "" } };
 const agent = { last: 0, lines: [], n: 0 };
 const pending = [];   /* consequential calls from an agent, waiting for a person to click */
 let lastSess = { timers: [] }, chimed = new Set();
@@ -657,7 +594,7 @@ function treeOf(node) {
 /* The step sequence: each building block's steps come before the dish that uses it. */
 function flatten(n, out = []) {
   for (const s of n.slots) if (!s.dropped && s.child && s.child.kind === "preparation") flatten(s.child, out);
-  for (const st of n.steps) out.push({ ...st, from: n.name, _slots: n.slots });
+  for (const st of n.steps) out.push({ ...st, from: n.name, _slots: n.slots, _node: n.node, _rev: n.rev });
   return out;
 }
 function leafSlots(n, out = []) {
@@ -668,20 +605,26 @@ function leafSlots(n, out = []) {
   }
   return out;
 }
-const about = (steps) => Math.round(steps.reduce((a, s) => a + s.mins, 0));
+const about = (steps) => Math.round(steps.reduce((a, s) => a + (s.estimate ? s.estimate.low : s.mins), 0));
+const aboutHigh = (steps) => Math.round(steps.reduce((a, s) => a + (s.estimate ? s.estimate.high : s.mins), 0));
+/* The same figures for a tool's answer, and as words. */
+const timing = (steps) => ({ about_mins: about(steps), ...(aboutHigh(steps) > about(steps) ? { about_mins_high: aboutHigh(steps) } : {}) });
+const timeText = (steps) => (aboutHigh(steps) > about(steps) ? "about " + about(steps) + "–" + aboutHigh(steps) + " min, part estimated" : "about " + about(steps) + " min");
 function current() {
   const s = sess();
   if (!s.recipe) return { s, tree: null, steps: [] };
   try { const tree = treeOf(s.recipe); return { s, tree, steps: flatten(tree) }; }
   catch (e) { return { s, tree: null, steps: [] }; }
 }
-const stepView = (st) => ({ verb: st.verb, text: st.text, mins: st.mins, attend: st.attend, cue: st.cue, why: st.why || "", uses: st.uses });
+const stepView = (st) => ({ verb: st.verb, text: st.text, mins: st.mins, attend: st.attend, cue: st.cue, why: st.why || "", uses: st.uses, ...(st.estimate ? { estimate: st.estimate } : {}) });
 
 /* Each act appends events and returns { data, sentence, undo }. `undo` is the list of events that put things back. */
 const acts = {
   load(input) {
-    let recipe = input;
-    if (typeof recipe === "string") { try { recipe = JSON.parse(recipe); } catch (e) { throw new Error("recipe: not valid JSON (" + e.message + ")"); } }
+    // A string is a document: Fondue JSON, schema.org JSON-LD, or HTML with one
+    // application/ld+json Recipe. An object is the same document already parsed.
+    // The engine converts a schema.org Recipe into the commit events import appends.
+    const recipe = input;
     const before = sess();
     const r = call({ op: "import", recipe, cook: COOK });
     const after = clone(before); after.recipe = r.node; after.retired = before.retired.filter((x) => x !== r.node);
@@ -735,7 +678,7 @@ const acts = {
     if (serve !== null && (typeof serve !== "string" || serve.length > 40)) throw new Error("serve_at: must be short text such as \"6:30 PM\"");
     const before = sess();
     putSession({ recipe: node, active: true, step: 0, serve_at: serve || null, timers: [], retired: before.retired });
-    return { data: { id: node, title: tree.name, steps_total: steps.length, about_mins: about(steps) }, sentence: "Started cooking " + tree.name, undo: [{ type: "session", cook: COOK, session: before }] };
+    return { data: { id: node, title: tree.name, steps_total: steps.length, ...timing(steps) }, sentence: "Started cooking " + tree.name, undo: [{ type: "session", cook: COOK, session: before }] };
   },
   move(delta) {
     const { s, steps } = current();
@@ -787,6 +730,44 @@ const acts = {
     const r = rawAppend({ type: "cook_log", cook: COOK, node: tree.node, rev: tree.rev, rating, note: input.notes || "" });
     return { data: { id: tree.node, rating }, sentence: "Logged " + rating + (rating === 1 ? " star" : " stars") + " for " + tree.name, undo: [{ type: "retract", seq: r.seq, by: COOK }] };
   },
+  /* Put a recipe on the grocery list at this many batches. 0 takes it off. */
+  shop(input) {
+    const node = nodeId(input.id), batches = input.batches ?? 1;
+    if (typeof batches !== "number" || !(batches >= 0 && batches <= 100)) throw new Error("batches: must be a number from 0 (take it off) to 100");
+    const list = call({ op: "shop", cook: COOK });
+    const had = list.find((l) => l.recipe === node);
+    if (batches === 0 && !had) throw new Error("id: " + node + " is not on the grocery list");
+    if (batches > 0) treeOf(node);
+    const next = batches === 0 ? list.filter((l) => l.recipe !== node)
+      : had ? list.map((l) => (l.recipe === node ? { recipe: node, batches } : l))
+      : [...list, { recipe: node, batches }];
+    const data = { id: node, batches, recipes: next.length };
+    if (had && had.batches === batches) return { data };
+    rawAppend({ type: "shop", cook: COOK, list: next });
+    const what = nameOf(node) + (batches === 1 ? "" : " ×" + fmtNum(batches));
+    const sentence = batches === 0 ? "Took " + nameOf(node) + " off the grocery list" : had ? "Changed the grocery list to " + what : "Added " + what + " to the grocery list";
+    return { data, sentence, undo: [{ type: "shop", cook: COOK, list }] };
+  },
+  /* How long a step, or the whole recipe, really took. Estimates are checked against these. */
+  took(input) {
+    const { s, tree, steps } = current();
+    if (!tree) throw new Error("No recipe is open to time");
+    const mins = input.mins;
+    if (typeof mins !== "number" || !(mins > 0) || mins > 1440) throw new Error("mins: must be a number above 0 and at most 1440");
+    if (input.notes != null && typeof input.notes !== "string") throw new Error("notes: must be text");
+    let node = tree.node, rev = tree.rev, step = "", what = tree.name;
+    if (!input.whole) {
+      let idx = s.step;
+      if (input.step != null) {
+        if (!Number.isInteger(input.step) || input.step < 1 || input.step > steps.length) throw new Error("step: must be a whole number from 1 to " + steps.length);
+        idx = input.step - 1;
+      } else if (!s.active) throw new Error("step: no cook is in progress, so say which step, or set whole");
+      const st = steps[idx];
+      node = st._node; rev = st._rev; step = st.text; what = plain(st.verb) + " in " + st.from;
+    }
+    const r = rawAppend({ type: "time_log", cook: COOK, node, rev, step, mins, note: input.notes || "" });
+    return { data: { id: node, step, mins }, sentence: "Recorded " + fmtMin(mins) + " min for " + what, undo: [{ type: "retract", seq: r.seq, by: COOK }] };
+  },
   finish() {
     const { s, tree } = current();
     putSession({ ...clone(s), active: false, step: 0, timers: [] });
@@ -832,11 +813,13 @@ function text(o, k) {
 /* ---- the agent strip ---- */
 const agentOn = () => agent.last && Date.now() - agent.last < AGENT_MS;
 function renderStatus() {
-  $("agent").classList.toggle("on", !!agentOn());
-  $("ag-status").textContent = agentOn() ? "Agent connected" : "No agent connected";
+  const on = !!agentOn();
+  $("agent").classList.toggle("on", on);
+  $("activity-btn").classList.toggle("on", on);
+  $("ag-status").textContent = on ? "Agent connected" : "No agent connected";
 }
 const STRIP_MAX = 20;
-/* The strip is a view of the log: rebuilt from the edit records on every render, so it survives a reload. */
+/* The history is a view of the log: rebuilt from the edit records on every render, so it survives a reload. */
 function stripLines() {
   let edits = [];
   try { edits = call({ op: "edits" }); } catch (e) {}
@@ -845,15 +828,107 @@ function stripLines() {
   if (r) lines.unshift({ key: "reset", text: "Put everything back to the start", done: false, can: true, stale: call({ op: "events" }).length !== r.seedLen, reason: "The reset can't be undone: there are changes since." });
   return lines;
 }
+const lineHtml = (l) => `<li class="${l.done ? "undone" : ""}" data-line="${l.key}"><span>${esc(l.text)}</span>${l.done ? `<span class="note">Undone</span>` : !l.can ? `<span class="note">Can't be undone</span>` : l.stale ? `<span class="note" title="${esc(l.reason)}">Changed since</span> <button type="button" class="act" disabled title="${esc(l.reason)}">Undo</button>` : `<button type="button" class="act" data-undo="${l.key}">Undo</button>`}</li>`;
 function renderStrip() {
   renderStatus();
-  $("ag-lines").innerHTML = stripLines().map((l) => `<li class="${l.done ? "undone" : ""}" data-line="${l.key}"><span>${esc(l.text)}</span>${l.done ? `<span class="note">Undone</span>` : !l.can ? `<span class="note">Can't be undone</span>` : l.stale ? `<span class="note" title="${esc(l.reason)}">Changed since</span> <button type="button" class="act" disabled title="${esc(l.reason)}">Undo</button>` : `<button type="button" class="act" data-undo="${l.key}">Undo</button>`}</li>`).join("");
+  const lines = stripLines();
+  $("ag-lines").innerHTML = lines.map(lineHtml).join("");
+  $("hood-lines").innerHTML = route === "engine" ? lines.slice(0, 5).map(lineHtml).join("") : "";
   $("ag-confirm").innerHTML = pending.map((q) => `<div class="ag-ask"><span>${esc(q.text)}</span><span><button type="button" class="act primary" data-confirm="${q.n}">${esc(q.label)}</button> <button type="button" class="act" data-dismiss="${q.n}">Not now</button></span></div>`).join("");
-  document.documentElement.style.setProperty("--ag-h", $("agent").offsetHeight + 8 + "px");
+  noteEdits(lines);
+  const thumb = document.querySelector(".views > :not([hidden]) .thumb");
+  document.documentElement.style.setProperty("--thumb-h", (thumb ? thumb.offsetHeight : 0) + "px");
+}
+/* The banner: the newest unseen edit beside its one Undo, and a count of the earlier ones. It leaves after a few seconds unless it is in use.
+   While Activity is open there is no banner: the unseen rows are marked in the history instead. */
+const BANNER_MS = 6000;
+const banner = { known: null, fresh: [], timer: 0, drawn: "", undid: 0 };
+function baselineBanner() { banner.known = new Set(stripLines().map((l) => l.key)); }
+function noteEdits(lines) {
+  if (!banner.known) return;
+  const added = lines.filter((l) => !banner.known.has(l.key) && !l.done).map((l) => l.key);
+  banner.known = new Set(lines.map((l) => l.key));
+  banner.fresh = [...added, ...banner.fresh].filter((k) => lines.some((l) => l.key === k && !l.done));
+  if (added.length) armBanner();
+  drawBanner(lines);
+}
+function armBanner() {
+  clearTimeout(banner.timer);
+  banner.timer = setTimeout(() => {
+    const box = $("undo-banner");
+    if (box.matches(":hover") || box.contains(document.activeElement)) return armBanner();
+    banner.fresh = [];
+    drawBanner(stripLines());
+  }, BANNER_MS);
+}
+function drawBanner(lines) {
+  const box = $("undo-banner"), sheet = $("agent").open;
+  const unseen = banner.fresh.map((k) => lines.find((l) => l.key === k)).filter(Boolean);
+  for (const li of $("ag-lines").children) li.classList.toggle("fresh", banner.fresh.includes(li.dataset.line));
+  const said = sheet && unseen.length ? unseen[0].text : "";
+  if ($("ag-new").textContent !== said) $("ag-new").textContent = said;
+  /* Under the hood shows the same lines in the page itself. */
+  const [latest, ...earlier] = sheet || route === "engine" ? [] : unseen;
+  const can = !!latest && latest.can && !latest.stale;
+  const sig = latest ? JSON.stringify([latest.key, latest.text, can, earlier.length]) : "";
+  if (sig === banner.drawn) return;
+  banner.drawn = sig;
+  box.hidden = !latest;
+  if (!latest) { box.textContent = ""; return; }
+  const el = fragment("undo"), button = el.querySelector('[data-slot="undo"]'), more = el.querySelector('[data-slot="more"]');
+  el.querySelector('[data-slot="latest"]').textContent = latest.text;
+  if (can) { button.dataset.undo = latest.key; button.setAttribute("aria-label", "Undo: " + latest.text); }
+  else button.remove();
+  if (earlier.length) more.textContent = "+ " + earlier.length + " earlier " + (earlier.length === 1 ? "change" : "changes") + " in Activity";
+  else more.remove();
+  const hadFocus = box.contains(document.activeElement);
+  box.replaceChildren(el);
+  if (hadFocus && can) button.focus();
+}
+/* The Activity sheet. The consent prompt and the banner move into it while it is open, so both stay usable. */
+let sheetOpener = null;
+function openActivity() {
+  const sheet = $("agent");
+  if (sheet.open) return;
+  sheetOpener = document.activeElement;
+  sheet.insertBefore($("dock"), $("ag-lines"));
+  sheet.showModal();
+  drawBanner(stripLines());
+}
+function closeActivity() { const sheet = $("agent"); if (sheet.open) sheet.close(); }
+function openPrivacy() {
+  goTo("#more");
+  const box = $("privacy-box");
+  box.open = true;
+  box.querySelector("summary").focus();
+  box.scrollIntoView({ block: "nearest" });
+}
+function wireShell() {
+  const sheet = $("agent");
+  sheet.addEventListener("close", () => {
+    document.body.appendChild($("dock"));
+    /* The count in the banner is redrawn while the sheet is open, so fall back to the header button. */
+    if (sheetOpener) (sheetOpener.isConnected ? sheetOpener : $("activity-btn")).focus();
+    sheetOpener = null;
+    drawBanner(stripLines());
+  });
+  sheet.querySelector("[data-close]").onclick = closeActivity;
+  document.addEventListener("click", (ev) => {
+    if (ev.target.closest('[data-open="activity"]')) openActivity();
+    else if (ev.target.closest("[data-privacy]")) { ev.preventDefault(); openPrivacy(); }
+  });
+  $("undo-banner").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-undo]");
+    if (!b || Date.now() - banner.undid < 500) return;   /* a double tap must not undo two changes */
+    banner.undid = Date.now();
+    undoLine(b.dataset.undo);
+  });
+  $("hood-lines").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-undo]"); if (b) undoLine(b.dataset.undo); });
+  new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", ($("agent").open ? 0 : $("dock").offsetHeight) + "px")).observe($("dock"));
 }
 function undoLine(key) {
   if (key === "reset") return undoReset();
-  try { rawAppend({ type: "undo", undoes: +key, by: COOK }); ui.msg = ""; refreshNames(); }
+  try { rawAppend({ type: "undo", undoes: +key, by: COOK }); ui.msg = ""; refreshNames(); closeCook(); }
   catch (e) { ui.msg = e.message; toast(e.message, true); }   /* a stale or repeated Undo is refused by the engine, in plain words */
   render();
 }
@@ -883,6 +958,54 @@ function tool(write, fn) {
   };
 }
 const loadFn = (i) => acts.load(i); loadFn.accepts = "any";
+/* { document } is the paste box. Anything else, including a schema.org Recipe, is the import payload. */
+function unwrapLoad(i) {
+  if (i && typeof i === "object" && !Array.isArray(i) && typeof i.document === "string" && i.id == null && i.title == null && i["@type"] == null) return i.document;
+  return i;
+}
+const loadTool = (i) => loadFn(unwrapLoad(i)); loadTool.accepts = "any";
+function exportDocument(node) {
+  return node ? call({ op: "export", node }) : call({ op: "export" });
+}
+function openRecipe(input) {
+  const id = nodeId(input.id);
+  const r = acts.pick(id);
+  return { data: { id }, sentence: r.sentence, undo: r.undo };
+}
+function finishCook() {
+  const r = acts.finish();
+  ui.finished = r.tree ? { title: r.tree.name } : null;
+  return { data: { title: ui.finished ? ui.finished.title : null }, sentence: r.sentence, undo: r.undo };
+}
+function rateAct(input) {
+  const rating = typeof input.rating === "number" ? input.rating : +input.rating;
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new Error("rating: must be a whole number from 1 to 5");
+  const node = nodeId(input.id);
+  const rev = text(input, "rev");
+  const r = acts.rate(node, rev, rating);
+  return { data: { id: node, rev, rating }, sentence: r.sentence, undo: r.undo };
+}
+function canonAct(input) {
+  const canon = text(input, "canon");
+  if (!["home", "classical", "none"].includes(canon)) throw new Error("canon: must be home, classical, or none");
+  if (input.standards != null && typeof input.standards !== "boolean") throw new Error("standards: must be true or false");
+  const standards = input.standards === true;
+  const canons = [canon, ...(standards ? ["public-standards"] : [])];
+  const r = acts.pref({ op: "canons", canons });
+  return { data: { canon, standards, canons }, sentence: r.sentence, undo: r.undo };
+}
+function knowAct(input) {
+  if (typeof input.on !== "boolean") throw new Error("on: must be true or false");
+  const concept = input.concept == null || input.concept === "" ? "c:bechamel" : text(input, "concept");
+  const r = acts.pref({ op: "know", concept, on: input.on });
+  return { data: { concept, on: input.on }, sentence: r.sentence, undo: r.undo };
+}
+function dialAct(input) {
+  const dial = text(input, "dial");
+  if (!["off", "advise", "enforce"].includes(dial)) throw new Error("dial: must be off, advise, or enforce");
+  const r = acts.pref({ op: "dial", dial });
+  return { data: { dial }, sentence: r.sentence, undo: r.undo };
+}
 
 /* A consequential call from an agent does nothing but ask. Only a real click on the confirm control runs it. */
 function askPerson(kind, text, label, run) {
@@ -938,10 +1061,10 @@ const NONE = { type: "object", properties: {}, additionalProperties: false };
 const RO = { readOnlyHint: true }, CONSEQ = { consequentialHint: true };
 const FONDUE_TOOLS = [
   ["list_recipes", "List the recipes that are open to cook.", NONE, RO, tool(false, () => ({
-    recipes: recipeList().map((c) => { try { const t = treeOf(c.node), st = flatten(t); return { id: c.node, title: c.name, kind: c.kind, serves: t.yields, steps: st.length, about_mins: about(st) }; } catch (e) { return { id: c.node, title: c.name, kind: c.kind }; } }) }))],
+    recipes: recipeList().map((c) => { try { const t = treeOf(c.node), st = flatten(t); return { id: c.node, title: c.name, kind: c.kind, serves: t.yields, steps: st.length, ...timing(st) }; } catch (e) { return { id: c.node, title: c.name, kind: c.kind }; } }) }))],
   ["get_sheet", "Get one recipe as a sheet: its ingredient lines and steps.", { type: "object", properties: { id: { type: "string", description: "Recipe id, from list_recipes." } }, required: ["id"], additionalProperties: false }, RO, tool(false, (i) => {
     const node = nodeId(i.id), t = treeOf(node), st = flatten(t);
-    return { id: i.id, node, title: t.name, kind: t.kind, serves: t.yields, rev: t.rev, about_mins: about(st),
+    return { id: i.id, node, title: t.name, kind: t.kind, serves: t.yields, rev: t.rev, ...timing(st),
       slots: t.slots.map((s) => ({ id: s.id, role: s.role, qty: s.qty, concept: s.concept, chosen: s.child ? { id: s.child.node, name: s.child.name } : null, dropped: s.dropped })),
       steps: t.steps.map(stepView), cook_steps: st.map((x) => ({ ...stepView(x), from: x.from })) };
   })],
@@ -950,19 +1073,42 @@ const FONDUE_TOOLS = [
     return { section: route, recipe: tree ? s.recipe : null, title: tree ? tree.name : null, active: s.active, step: s.active ? s.step + 1 : null, step_index: s.active ? s.step : null,
       steps_total: steps.length, serve_at: s.serve_at, timers: s.timers.map((t) => ({ id: t.id, step: t.step + 1, label: t.label, mins: t.mins, started_at: t.at })) };
   })],
-  ["load_recipe", "Add a recipe from JSON and open it. The input is the recipe itself.", { type: "object", properties: {
-      id: { type: "string" }, title: { type: "string" }, serves: { type: "string" },
+  ["load_recipe", "Add a recipe and open it. Pass a Fondue recipe, a schema.org Recipe, or { document } with pasted JSON, JSON-LD, or HTML. Calls the engine import command.", { type: "object", properties: {
+      document: { type: "string", description: "Pasted Fondue JSON, schema.org Recipe JSON-LD, or HTML with one application/ld+json recipe." },
+      id: { type: "string" }, title: { type: "string" }, serves: { type: "string" }, name: { type: "string" },
+      "@context": { type: "string" }, "@type": { type: "string" }, recipeYield: {}, recipeIngredient: { type: "array" }, recipeInstructions: { type: "array" },
       slots: { type: "array", items: { type: "object", properties: { id: { type: "string" }, role: { type: "string" }, concept: { type: "string" }, qty: { type: "string" }, bind: { type: "string" } }, required: ["id", "role", "concept", "qty"] } },
-      steps: { type: "array", items: { type: "object", properties: { verb: { type: "string" }, text: { type: "string" }, mins: { type: "number" }, attend: { type: "boolean" }, uses: { type: "array", items: { type: "string" } }, cue: { type: "string" }, why: { type: "string" } }, required: ["verb", "text", "mins", "attend", "uses"] } } },
-    required: ["id", "title", "slots", "steps"] }, {}, tool(true, loadFn)],
+      steps: { type: "array", items: { type: "object", properties: { verb: { type: "string" }, text: { type: "string" }, mins: { type: "number" }, attend: { type: "boolean" }, uses: { type: "array", items: { type: "string" } }, cue: { type: "string" }, why: { type: "string" }, estimate: { type: "object", description: "For a step with no set time (mins 0): a band of minutes.", properties: { low: { type: "number" }, high: { type: "number" } }, required: ["low", "high"] } }, required: ["verb", "text", "mins", "attend", "uses"] } } },
+    additionalProperties: true }, {}, tool(true, loadTool)],
   ["choose", "Pick an option for an ingredient line.", { type: "object", properties: { slot: { type: "string" }, option: { type: "string" } }, required: ["slot", "option"], additionalProperties: false }, {}, tool(true, acts.choose)],
   ["set_pantry", "Say which item the cook keeps in the pantry for a kind of ingredient. Pass null to clear.", { type: "object", properties: { concept: { type: "string" }, item: { type: ["string", "null"] } }, required: ["concept"], additionalProperties: false }, {}, tool(true, acts.pantry)],
-  ["start_cook", "Open the Cook screen at step 1.", { type: "object", properties: { id: { type: "string" }, serve_at: { type: "string", description: "Optional, such as \"6:30 PM\"." } }, required: ["id"], additionalProperties: false }, {}, tool(true, acts.start)],
+  ["start_cook", "Open the Cook screen at step 1.", { type: "object", properties: { id: { type: "string" }, serve_at: { type: "string", description: "Optional, such as \"6:30 PM\"." } }, required: ["id"], additionalProperties: false }, {}, tool(true, (i) => { const r = acts.start(i); openCook(); return r; })],
   ["next_step", "Move to the next step.", NONE, {}, tool(true, () => acts.move(1))],
   ["prev_step", "Go back one step.", NONE, {}, tool(true, () => acts.move(-1))],
   ["start_timer", "Start a timer for a step.", { type: "object", properties: { step: { type: "integer", minimum: 1 }, mins: { type: "number", exclusiveMinimum: 0, maximum: 1440 }, label: { type: "string" } }, additionalProperties: false }, {}, tool(true, acts.timer)],
   ["stop_timer", "Stop a timer.", { type: "object", properties: { id: { type: "string" }, step: { type: "integer", minimum: 1 } }, additionalProperties: false }, {}, tool(true, acts.untimer)],
   ["log_cook", "Rate the dish that was cooked.", { type: "object", properties: { rating: { type: "integer", minimum: 1, maximum: 5 }, notes: { type: "string" } }, required: ["rating"], additionalProperties: false }, {}, tool(true, acts.log)],
+  ["export_recipe", "Export a recipe as schema.org Recipe JSON-LD. Omit id to export every recipe. Calls the engine export command and appends nothing.", { type: "object", properties: { id: { type: "string", description: "Recipe id. Omit to export every recipe." } }, additionalProperties: false }, RO, tool(false, (i) => ({ document: exportDocument(i.id == null || i.id === "" ? undefined : nodeId(i.id)) }))],
+  ["open_recipe", "Open a recipe on the Cook screen without starting it.", { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false }, {}, tool(true, openRecipe)],
+  ["finish_cook", "Leave the cook and clear its timers.", NONE, {}, tool(true, finishCook)],
+  ["rate", "Rate a recipe the way the star buttons do.", { type: "object", properties: { id: { type: "string" }, rev: { type: "string" }, rating: { type: "integer", minimum: 1, maximum: 5 } }, required: ["id", "rev", "rating"], additionalProperties: false }, {}, tool(true, rateAct)],
+  ["know", "Mark a technique as one the cook already knows. Defaults to béchamel, the same checkbox.", { type: "object", properties: { concept: { type: "string" }, on: { type: "boolean" } }, required: ["on"], additionalProperties: false }, {}, tool(true, knowAct)],
+  ["set_canon", "Set Cook by, and whether food-safety basics are also checked.", { type: "object", properties: { canon: { type: "string", enum: ["home", "classical", "none"] }, standards: { type: "boolean", description: "Also check food-safety basics. Defaults to false." } }, required: ["canon"], additionalProperties: false }, {}, tool(true, canonAct)],
+  ["set_dial", "Set how strict the recipe is: off, advise, or enforce.", { type: "object", properties: { dial: { type: "string", enum: ["off", "advise", "enforce"] } }, required: ["dial"], additionalProperties: false }, {}, tool(true, dialAct)],
+  ["undo", "Undo one edit the way its Undo button does. Pass that edit's seq. This appends an undo event and nothing else.", { type: "object", properties: { seq: { type: "integer", minimum: 0 } }, required: ["seq"], additionalProperties: false }, {}, rawTool((input) => {
+    if (!Number.isInteger(input.seq) || input.seq < 0) throw new Error("seq: must be a whole number");
+    ui.msg = "";
+    undoLine(String(input.seq));
+    if (ui.msg) throw new Error(ui.msg);
+    return { ok: true, undoes: input.seq };
+  })],
+  ["log_time", "Record how long something really took: the current step, another step by number, or with whole set, the whole recipe.", { type: "object", properties: { mins: { type: "number", exclusiveMinimum: 0, maximum: 1440 }, step: { type: "integer", minimum: 1 }, whole: { type: "boolean" }, notes: { type: "string" } }, required: ["mins"], additionalProperties: false }, {}, tool(true, acts.took)],
+  ["get_grocery_list", "Get the grocery list: the recipes on it, the summed ingredients, what is ticked, and the plain text.", NONE, RO, tool(false, () => {
+    const g = groceryNow();
+    return { recipes: g.recipes.map((r) => ({ id: r.recipe, name: r.name, batches: r.batches, variations: r.variations, added_steps: r.added_steps, assumptions: r.assumptions })),
+      items: g.items.map((i) => ({ name: i.name, amount: i.amount, buy: i.buy, needs_choice: i.needs_choice, ticked: isTicked(i) })), problems: g.problems, text: groceryText(g) };
+  })],
+  ["set_grocery_list", "Put a recipe on the grocery list at a number of batches, or change it. 0 batches takes it off. Batches defaults to 1.", { type: "object", properties: { id: { type: "string", description: "Recipe id, from list_recipes." }, batches: { type: "number", minimum: 0, maximum: 100 } }, required: ["id"], additionalProperties: false }, {}, tool(true, acts.shop)],
   ["publish_fork", "Save your own version of the béchamel and publish it. A person must confirm on the page first; this returns needs_confirmation.", { type: "object", properties: { name: { type: "string" }, changes: { type: "object", properties: { ratio_tbsp_per_cup: { type: "number", minimum: 0.5, maximum: 6 }, fat: { type: "string" } }, additionalProperties: false } }, required: ["name"], additionalProperties: false }, CONSEQ, rawTool(forkTool)],
   ["reset_log", "Put everything back to the starting log. A person must confirm on the page first; this returns needs_confirmation.", NONE, CONSEQ, rawTool(resetTool)],
 ];
@@ -1016,104 +1162,330 @@ function tick() {
   renderStatus();
 }
 
+/* ---- the grocery list ----
+   What is on it is in the log. Ticks are only marks on this browser's copy, kept beside the log.
+   A tick remembers the amount it was made against, so it clears itself when that amount changes. */
+const TICKS_STORED_AS = "fondue.grocery.ticks.v1";
+let ticksHeld = null;
+function ticks() {
+  if (!ticksHeld) { try { ticksHeld = JSON.parse(localStorage.getItem(TICKS_STORED_AS) || "{}") || {}; } catch (e) { ticksHeld = {}; } }
+  return ticksHeld;
+}
+function setTicks(t) { ticksHeld = t; try { localStorage.setItem(TICKS_STORED_AS, JSON.stringify(t)); } catch (e) {} }
+const signature = (i) => i.amount + "|" + (i.buy ? i.buy.text : "");
+const isTicked = (i) => ticks()[i.key] === signature(i);
+const fmtNum = (n) => String(Math.round(n * 100) / 100);
+const groceryNow = () => call({ op: "grocery", cook: COOK });
+const safeHtmlLinks = (t) => esc(t).replace(/https:\/\/[^\s<"]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+/* "48 sausage balls" or "4" can be asked for by count. "4–6" cannot. */
+function yieldCount(yields) {
+  const m = String(yields || "").trim().match(/^(\d+(?:\.\d+)?)(?:\s+(.+))?$/);
+  if (!m || !(+m[1] > 0)) return null;
+  return { n: +m[1], label: m[2] ? "Or " + m[2] : "Or servings" };
+}
+const itemNotes = (i) => [
+  i.buy ? i.buy.note : "",
+  i.needs_choice ? "not picked yet: choose on Make it yours" : "",
+  i.mixed ? "different measures, listed side by side, not added" : "",
+].filter(Boolean);
+const times = (b) => "×" + fmtNum(b);
+/* What a list says beyond its ingredients: what a pick changed, and what the list could not read. */
+function recipeNotes(r) {
+  return [
+    ...r.variations.map((v) => "Because you picked this: " + v),
+    ...r.added_steps.map((v) => "Check this step for anything not listed: " + v),
+    ...r.assumptions,
+  ];
+}
+function groceryText(g) {
+  const lines = ["Grocery list", ...g.recipes.map((r) => r.name + " " + times(r.batches)), ""];
+  for (const i of g.items) {
+    const notes = itemNotes(i);
+    lines.push((isTicked(i) ? "[x] " : "[ ] ") + [i.buy ? i.buy.text : i.amount, i.name].filter(Boolean).join(" ") + (notes.length ? " (" + notes.join("; ") + ")" : ""));
+  }
+  const notes = [...g.problems, ...g.recipes.flatMap((r) => recipeNotes(r).map((n) => r.name + ": " + n))];
+  if (notes.length) lines.push("", ...notes);
+  const sources = g.recipes.flatMap((r) => r.sources.map((x) => r.name + ": " + x));
+  if (sources.length) lines.push("", ...sources);
+  return lines.join("\n") + "\n";
+}
+/* Recipes: how many batches of the open recipe go on the list. Opening a recipe never adds it. */
+function addCard(tree) {
+  const list = call({ op: "shop", cook: COOK });
+  const on = list.find((l) => l.recipe === tree.node);
+  const b = ui.batches[tree.node] ?? (on ? on.batches : 1);
+  const y = yieldCount(tree.yields);
+  return `<div class="ck-step gr-screen"><div class="ck-meta"><b>Grocery list</b><span>${esc(yieldLine(tree.yields))}</span></div>
+    <div class="gr-row"><label class="field"><span class="cap">Batches</span><input type="number" id="gr-batches" data-node="${esc(tree.node)}" min="0.25" max="100" step="any" inputmode="decimal" value="${esc(fmtNum(b))}"></label>
+    ${y ? `<label class="field"><span class="cap">${esc(y.label)}</span><input type="number" id="gr-count" data-node="${esc(tree.node)}" data-yield="${y.n}" min="0.25" step="any" inputmode="decimal" value="${esc(fmtNum(y.n * b))}"></label>` : ""}
+    <button type="button" class="act primary" data-act="gr-add" data-id="${esc(tree.node)}">${on ? "Update" : "Add to list"}</button></div>
+    ${list.length ? `<div class="ck-row"><span>${list.length === 1 ? "1 recipe" : list.length + " recipes"} on your list</span><a class="act" href="#list">View list</a></div>` : ""}</div>`;
+}
+const EMPTY_LIST = `<p class="empty"><b>Your grocery list is empty.</b>Open a dish and add it to the list.</p><a class="act primary" href="#recipes">Go to Recipes</a>`;
+const listProblems = (g) => g.problems.map((x) => `<p class="note st-violates" role="alert">${esc(x)}</p>`).join("") +
+  g.recipes.flatMap((r) => recipeNotes(r).map((n) => `<div class="gr-note"><b>${esc(r.name)}.</b> ${esc(n)}</div>`)).join("");
+const listSources = (g) => g.recipes.flatMap((r) => r.sources.map((x) => `<p class="note" style="margin:0;overflow-wrap:anywhere">${esc(r.name)}: ${safeHtmlLinks(x)}</p>`)).join("");
+/* One row anatomy for both modes. Only Trip gets a control; List shows the same mark and changes nothing. */
+function itemRows(g, checkable) {
+  const done = g.items.filter(isTicked).length;
+  /* On screen the page heading carries the title and count; paper has no page heading. */
+  return `<div class="ck-meta print-only"><b>Shopping list</b><span>${done} of ${g.items.length} ticked</span></div>
+    <ul class="ck-list gr-items">` + g.items.map((i) => {
+    const on = isTicked(i), changed = !on && ticks()[i.key] !== undefined;
+    const uses = i.uses.map((u) => [u.qty, u.role].filter(Boolean).join(" ") + (Math.abs(u.times - 1) > 1e-6 ? " " + times(u.times) : "") + " · " + u.recipe);
+    const body = `<span class="q">${esc(i.buy ? i.buy.text : i.amount)}</span><span class="what"><b>${esc(i.name)}</b>
+      ${itemNotes(i).map((n) => `<span class="note">${esc(n)}</span>`).join("")}
+      ${changed ? `<span class="note st-violates">The amount changed since you ticked this.</span>` : ""}
+      <span class="note">for ${esc(uses.join("; "))}</span></span>`;
+    return `<li class="${on ? "done" : ""}" data-item="${esc(i.key)}">` + (checkable
+      ? `<label><input type="checkbox" data-tick="${esc(i.key)}" data-sig="${esc(signature(i))}"${on ? " checked" : ""}>${body}</label>`
+      : `<div class="gr-line"><span class="mark" aria-hidden="true">${on ? "✓" : ""}</span>${body}${on ? `<span class="sr">ticked</span>` : ""}</div>`) + `</li>`;
+  }).join("") + `</ul>`;
+}
+/* List: planning. Which recipes, how many batches, copy and print. */
+function listPane() {
+  const g = groceryNow(), list = call({ op: "shop", cook: COOK });
+  if (!list.length) return EMPTY_LIST;
+  /* Every line on the list gets a row, including one that could not be shopped for, so it can be removed. */
+  let h = `<ul class="ck-list gr-on">` + list.map((l) => { const name = nameOf(l.recipe); return `<li><span><b>${esc(name)}</b> <span class="mono">${times(l.batches)}</span></span>
+    <input type="number" class="gr-screen" data-shop="${esc(l.recipe)}" min="0.25" max="100" step="any" inputmode="decimal" value="${esc(fmtNum(l.batches))}" aria-label="Batches of ${esc(name)}">
+    <button type="button" class="act" data-act="gr-remove" data-id="${esc(l.recipe)}" aria-label="Take ${esc(name)} off the list">Remove</button></li>`; }).join("") + `</ul>`;
+  h += listProblems(g) + itemRows(g, false) + listSources(g);
+  h += `<div class="ck-row"><button type="button" class="act" data-act="gr-copy">Copy list</button>
+    <button type="button" class="act" data-act="gr-print">Print</button></div>`;
+  if (ui.byHand) h += `<label class="field gr-screen"><span class="cap">Copy this</span><textarea class="gr-copy" id="gr-text" readonly rows="10">${esc(groceryText(g))}</textarea></label>`;
+  h += `<div class="thumb gr-screen"><a class="act primary" href="#trip">${g.items.some(isTicked) ? "Continue shopping" : "Start shopping"}</a></div>`;
+  return h;
+}
+/* Trip: the in-store checklist, and the only place a line is ticked. */
+function tripPane() {
+  const g = groceryNow(), list = call({ op: "shop", cook: COOK });
+  if (!list.length) return EMPTY_LIST + `<a class="act" href="#list">Edit list</a>`;
+  const done = g.items.filter(isTicked).length;
+  return `<div class="ck-row gr-screen"><a class="act" href="#list">Edit list</a></div>` +
+    itemRows(g, true) + untickControl(done) + listProblems(g) + listSources(g);
+}
+/* Local marks have no Undo, so clearing them all takes a second tap. Cancel sits where the first tap was. */
+function untickControl(done) {
+  if (!done) ui.unticking = false;
+  if (!ui.unticking) return `<div class="ck-row gr-screen"><button type="button" class="act" data-act="gr-untick"${done ? "" : " disabled"}>Untick all</button></div>`;
+  const el = fragment("untick");
+  el.querySelector('[data-slot="question"]').textContent = "Untick " + done + (done === 1 ? " item?" : " items?");
+  return el.outerHTML;
+}
+function renderProgress() {
+  let text = "";
+  if (route === "list" || route === "trip") {
+    const g = groceryNow();
+    if (g.items.length) text = g.items.filter(isTicked).length + " of " + g.items.length + " ticked";
+  }
+  if ($("progress").textContent !== text) $("progress").textContent = text;   /* announced once per change */
+}
+function copyGrocery() {
+  const text = groceryText(groceryNow());
+  const byHand = () => { ui.byHand = true; renderCook(); const el = $("gr-text"); if (el) el.select(); toast("This browser would not copy it. The list is selected below.", true); };
+  if (!navigator.clipboard || !navigator.clipboard.writeText) return byHand();
+  navigator.clipboard.writeText(text).then(() => { ui.byHand = false; toast("Grocery list copied."); renderCook(); }, byHand);
+}
+
+/* An estimate, and where the cook says how long it really took. */
+function tookHook(st) {
+  const said = call({ op: "times", node: st._node }).filter((t) => t.step === st.text).map((t) => fmtMin(t.mins) + " min");
+  return `<div class="ck-cue"><span class="cap">Estimate</span> ${esc(estimateText(st.estimate))}</div>
+    <div class="ck-row ck-took"><label>It took <input type="number" id="ck-took" min="0.5" max="1440" step="any" inputmode="decimal" value="${esc(ui.took.step === st.text ? ui.took.mins : "")}" data-step="${esc(st.text)}" aria-label="Minutes this step took"> min</label>
+    <button type="button" class="act" data-act="took">Save time</button>${said.length ? `<span class="note">You recorded ${esc(said.slice(-3).join(", "))}</span>` : ""}</div>`;
+}
 function timerButton(s, idx, st) {
   const t = s.timers.find((x) => x.step === idx);
+  if (!t && !(st.mins > 0)) return "";   /* a step with no time has nothing to count down */
   if (!t) return `<button type="button" class="ck-timer" data-act="timer">${esc(timerStartLabel(st.mins))}</button>`;
   const up = Date.now() >= t.at + t.mins * 60000;
   return `<button type="button" class="ck-timer ${up ? "up" : "run"}" data-act="untimer" data-id="${esc(t.id)}"><span data-tleft="${esc(t.id)}">${up ? "Time's up" : clock(t.at + t.mins * 60000 - Date.now()) + " left"}</span> · tap to ${up ? "clear" : "stop"}</button>`;
 }
 
+/* Recipes: the library, the open recipe, and what goes on the list from it. */
+function recipesPane(s, tree, steps) {
+  const list = recipeList();
+  let h = !list.length ? `<p class="empty"><b>No recipes yet</b>Use Add a recipe below to load your first one.</p>` : `<ul class="ck-list">` + list.map((c) => `<li class="pick"><span><b>${esc(c.name)}</b></span><button type="button" class="act${c.node === s.recipe ? " primary" : ""}" data-act="pick" aria-label="Open ${esc(c.name)}" data-id="${esc(c.node)}">Open</button></li>`).join("") + `</ul>`;
+  if (tree) {
+    h = `<div class="ck-step"><div class="ck-verb">${esc(tree.name)}</div>
+      <div class="ck-meta"><span>${tree.yields ? esc(yieldLine(tree.yields)) + " · " : ""}${steps.length} steps</span><span>${timeText(steps)}</span></div>
+      <label class="field"><span class="cap">Serve at (optional)</span><input type="text" id="ck-serve" value="${esc(ui.serve)}" placeholder="6:30 PM" maxlength="40"></label>
+      ${(tree.labels || []).filter((l) => l.startsWith("source: ")).map((l) => `<div class="note" style="overflow-wrap:anywhere">From ${safeHtmlLinks(l.slice(8).replace(/ \([^()]*\)$/, ""))}</div>`).join("")}
+      <button type="button" class="act primary" style="min-height:var(--target);font-size:1rem" data-act="start">${s.active ? "Start over" : "Start cooking"}</button></div>` + addCard(tree) + h;
+  }
+  h += `<details${ui.pasteErr ? " open" : ""}><summary>Add a recipe</summary><div class="ck-paste"><textarea id="ck-paste" aria-label="Recipe as JSON, JSON-LD, or a page" placeholder="Fondue JSON, schema.org Recipe, or a page with one application/ld+json recipe"${ui.pasteErr ? ' aria-invalid="true" aria-describedby="ck-paste-err"' : ""}>${esc(ui.paste)}</textarea>${ui.pasteErr ? `<p id="ck-paste-err" class="note st-violates ck-paste-err" role="alert">${esc(ui.pasteErr)}</p>` : ""}</div><button type="button" class="act" data-act="paste">Load it</button><label class="field"><span class="cap">Upload a file</span><input id="ck-file" type="file" accept=".json,.jsonld,.html,.htm,application/json,application/ld+json,text/html"></label><label class="field"><span class="cap">Recipe URL</span><input id="ck-url" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://…" value="${esc(ui.url)}"></label><button type="button" class="act" data-act="url">Fetch it</button></details>`;
+  h += `<div class="ck-row"><a class="act" href="#recipe">Make it yours</a><a class="act" href="#compare">Compare &amp; share</a></div>`;
+  return h;
+}
+/* Cook: the cooking session, with gathering as its first phase. */
+function cookPane(s, tree, steps) {
+  if (!tree) return `<p class="empty"><b>No recipe open</b>Pick a recipe to start cooking.</p><a class="act primary" href="#recipes">Go to Recipes</a>`;
+  if (ui.phase === "ready") return `<div class="ck-meta"><b>${esc(tree.name)}</b><span>Tick things off as you gather them</span></div><ul class="ck-list">` +
+    leafSlots(tree).map((x, i) => { const k = tree.node + "#" + i; return `<li><span class="q">${esc(x.qty)}</span><label><input type="checkbox" data-ready="${esc(k)}"${ui.ready.has(k) ? " checked" : ""}> <span>${x.name ? esc(x.name) : "<i>pick one</i>"} <span class="note">${esc(x.role)}</span></span></label></li>`; }).join("") + `</ul>`;
+  if (ui.finished) return `<div class="ck-step"><div class="ck-verb">All done</div><p class="ck-text">How did ${esc(ui.finished.title)} turn out?</p>
+    <div class="ck-rate" role="group" aria-label="Rating">${[1, 2, 3, 4, 5].map((r) => `<button type="button" data-act="rate" data-r="${r}" aria-label="${r} stars">${r} ★</button>`).join("")}</div>
+    <button type="button" class="act" data-act="skiprate">Not now</button></div>`;
+  if (!s.active || !steps[s.step]) return `<p class="ck-text">Ready when you are: <b>${esc(tree.name)}</b>, ${timeText(steps)}.</p><button type="button" class="act primary" style="min-height:var(--target);font-size:1rem" data-act="start">Start cooking</button>`;
+  const st = steps[s.step], nx = steps[s.step + 1], last = !nx;
+  return `<div class="ck-meta"><span>Step ${s.step + 1} of ${steps.length} · ${esc(st.from)}</span><span>${timeText(steps)}${s.serve_at ? " · serve " + esc(s.serve_at) : ""}</span></div>
+    <div class="ck-bars" aria-hidden="true">${steps.map((_, i) => `<i class="${i < s.step ? "done" : i === s.step ? "now" : ""}"></i>`).join("")}</div>
+    <div class="ck-step">
+      <div class="ck-verb">${esc(plain(st.verb))}${st.attend ? `<span class="attend" style="font-size:16px">▲ Stay close</span>` : `<span class="note" style="font-size:14px">Walk away</span>`}</div>
+      <div class="ck-text">${esc(cookText(st))}</div>
+      <div class="ck-row">${timerButton(s, s.step, st)}</div>
+      ${st.estimate ? tookHook(st) : ""}
+      ${st.cue ? `<div class="ck-cue"><span class="cap">Ready when</span> ${esc(st.cue)}</div>` : ""}
+      ${st.why ? `<div class="ck-cue"><span class="cap">Why</span> ${esc(st.why)}</div>` : ""}
+      ${last ? "" : `<div class="ck-next"><span class="cap">Next</span> <b>${esc(plain(nx.verb))}</b></div>`}
+    </div>
+    <div class="ck-nav"><button type="button" class="act" data-act="prev"${s.step === 0 ? " disabled" : ""}>Back</button>
+      ${last ? `<button type="button" class="act primary" data-act="finish">Finish</button>` : `<button type="button" class="act primary" data-act="next">Next step</button>`}</div>` +
+    (s.timers.some((t) => t.step !== s.step) ? `<div class="note">Also running: ${s.timers.filter((t) => t.step !== s.step).map((t) => esc(t.label) + " (step " + (t.step + 1) + ") <span data-tleft=\"" + esc(t.id) + "\"></span>").join(" · ")}</div>` : "");
+}
+
+/* Only the screen on show is filled, so ids and controls never exist twice. */
+const PANES = { recipes: "rc-pane", list: "ls-pane", trip: "tr-pane", cook: "ck-pane" };
 function renderCook() {
   const { s, tree, steps } = current();
   lastSess = s;
-  if (s.active && !ui.wasActive) ui.tab = "cook";
+  if (s.active && !ui.wasActive) ui.phase = "steps";
   ui.wasActive = s.active;
-  const tab = ui.tab || (s.active ? "cook" : "recipe");
-  for (const b of $("ck-tabs").children) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+  $("ck-tabs").hidden = !tree;
+  for (const b of $("ck-tabs").children) b.setAttribute("aria-selected", String(b.dataset.tab === ui.phase));
   const msg = ui.msg ? `<p class="note st-violates" role="alert">${esc(ui.msg)}</p>` : "";
-  let h = "";
-  if (tab === "recipe") {
-    const list = recipeList();
-    h = `<ul class="ck-list">` + list.map((c) => `<li class="pick"><span><b>${esc(c.name)}</b></span><button type="button" class="act${c.node === s.recipe ? " primary" : ""}" data-act="pick" data-id="${esc(c.node)}">Open</button></li>`).join("") + `</ul>`;
-    if (tree) {
-      h = `<div class="ck-step"><div class="ck-verb">${esc(tree.name)}</div>
-        <div class="ck-meta"><span>${tree.yields ? esc(yieldLine(tree.yields)) + " · " : ""}${steps.length} steps</span><span>about ${about(steps)} min</span></div>
-        <label class="field"><span class="cap">Serve at (optional)</span><input type="text" id="ck-serve" value="${esc(ui.serve)}" placeholder="6:30 PM" maxlength="40"></label>
-        <button type="button" class="act primary" style="min-height:48px;font-size:16px" data-act="start">${s.active ? "Start over" : "Start cooking"}</button></div>` + h;
-    }
-    h += `<details${ui.pasteErr ? " open" : ""}><summary>Paste a recipe</summary><div class="ck-paste"><textarea id="ck-paste" aria-label="Recipe as JSON" placeholder="Recipe JSON"${ui.pasteErr ? ' aria-invalid="true" aria-describedby="ck-paste-err"' : ""}>${esc(ui.paste)}</textarea>${ui.pasteErr ? `<p id="ck-paste-err" class="note st-violates ck-paste-err" role="alert">${esc(ui.pasteErr)}</p>` : ""}</div><button type="button" class="act" data-act="paste">Load it</button></details>`;
-  } else if (tab === "ready") {
-    if (!tree) h = `<p class="note">Pick a recipe on the Recipe tab first.</p>`;
-    else h = `<div class="ck-meta"><b>${esc(tree.name)}</b><span>Tick things off as you gather them</span></div><ul class="ck-list">` +
-      leafSlots(tree).map((x, i) => { const k = tree.node + "#" + i; return `<li><span class="q">${esc(x.qty)}</span><label><input type="checkbox" data-ready="${esc(k)}"${ui.ready.has(k) ? " checked" : ""}> <span>${x.name ? esc(x.name) : "<i>pick one</i>"} <span class="note">${esc(x.role)}</span></span></label></li>`; }).join("") + `</ul>`;
-  } else if (ui.finished) {
-    h = `<div class="ck-step"><div class="ck-verb">All done</div><p class="ck-text">How did ${esc(ui.finished.title)} turn out?</p>
-      <div class="ck-rate" role="group" aria-label="Rating">${[1, 2, 3, 4, 5].map((r) => `<button type="button" data-act="rate" data-r="${r}" aria-label="${r} stars">${r} ★</button>`).join("")}</div>
-      <button type="button" class="act" data-act="skiprate">Not now</button></div>`;
-  } else if (!s.active || !steps[s.step]) {
-    h = tree ? `<p class="ck-text">Ready when you are: <b>${esc(tree.name)}</b>, about ${about(steps)} min.</p><button type="button" class="act primary" style="min-height:48px;font-size:16px" data-act="start">Start cooking</button>` : `<p class="note">Pick a recipe on the Recipe tab to start.</p>`;
-  } else {
-    const st = steps[s.step], nx = steps[s.step + 1], last = !nx;
-    h = `<div class="ck-meta"><span>Step ${s.step + 1} of ${steps.length} · ${esc(st.from)}</span><span>about ${about(steps)} min${s.serve_at ? " · serve " + esc(s.serve_at) : ""}</span></div>
-      <div class="ck-bars" aria-hidden="true">${steps.map((_, i) => `<i class="${i < s.step ? "done" : i === s.step ? "now" : ""}"></i>`).join("")}</div>
-      <div class="ck-step">
-        <div class="ck-verb">${esc(plain(st.verb))}${st.attend ? `<span class="attend" style="font-size:16px">▲ Stay close</span>` : `<span class="note" style="font-size:14px">Walk away</span>`}</div>
-        <div class="ck-text">${esc(cookText(st))}</div>
-        <div class="ck-row">${timerButton(s, s.step, st)}</div>
-        ${st.cue ? `<div class="ck-cue"><span class="cap">Ready when</span> ${esc(st.cue)}</div>` : ""}
-        ${st.why ? `<div class="ck-cue"><span class="cap">Why</span> ${esc(st.why)}</div>` : ""}
-        ${last ? "" : `<div class="ck-next"><span class="cap">Next</span> <b>${esc(plain(nx.verb))}</b></div>`}
-      </div>
-      <div class="ck-nav"><button type="button" class="act" data-act="prev"${s.step === 0 ? " disabled" : ""}>Back</button>
-        ${last ? `<button type="button" class="act primary" data-act="finish">Finish</button>` : `<button type="button" class="act primary" data-act="next">Next step</button>`}</div>` +
-      (s.timers.some((t) => t.step !== s.step) ? `<div class="note">Also running: ${s.timers.filter((t) => t.step !== s.step).map((t) => esc(t.label) + " (step " + (t.step + 1) + ") <span data-tleft=\"" + esc(t.id) + "\"></span>").join(" · ")}</div>` : "");
-  }
-  $("ck-pane").innerHTML = msg + h;
+  for (const [r, id] of Object.entries(PANES)) if (r !== route) $(id).textContent = "";
+  if (route === "recipes") $("rc-pane").innerHTML = msg + recipesPane(s, tree, steps);
+  else if (route === "list") $("ls-pane").innerHTML = msg + listPane();
+  else if (route === "trip") $("tr-pane").innerHTML = msg + tripPane();
+  else if (route === "cook") $("ck-pane").innerHTML = msg + cookPane(s, tree, steps);
+  renderProgress();
+  embedJsonLd(tree ? tree.node : null);
   for (const t of s.timers) if (Date.now() >= t.at + t.mins * 60000) chimed.add(t.id);
   syncWake(s.active);
   renderStrip();
 }
 
+function embedJsonLd(node) {
+  const prev = document.getElementById("recipe-jsonld");
+  if (!node) { if (prev) prev.remove(); return; }
+  let doc;
+  try { doc = exportDocument(node); }
+  catch (e) { if (prev) prev.remove(); return; }
+  const el = prev || document.head.appendChild(document.createElement("script"));
+  el.id = "recipe-jsonld";
+  el.type = "application/ld+json";
+  el.textContent = JSON.stringify(doc);
+}
+function loadDocument(raw) {
+  record(COOK, acts.load(raw));
+  ui.paste = "";
+  ui.pasteErr = "";
+}
 function humanAct(fn) {
-  try { record(COOK, fn()); ui.msg = ""; } catch (e) { ui.msg = e.message; toast(e.message, true); }
+  let ok = true;
+  try { record(COOK, fn()); ui.msg = ""; } catch (e) { ok = false; ui.msg = e.message; toast(e.message, true); }
   render();
+  return ok;
 }
 function wireCook() {
-  $("ck-tabs").onclick = (ev) => { const b = ev.target.closest("button"); if (b) { ui.tab = b.dataset.tab; ui.msg = ""; renderCook(); } };
-  $("ck-pane").addEventListener("input", (ev) => {
+  $("ck-tabs").onclick = (ev) => { const b = ev.target.closest("button"); if (b) { ui.phase = b.dataset.tab; ui.msg = ""; renderCook(); } };
+  $("views").addEventListener("input", (ev) => {
     if (ev.target.id === "ck-serve") ui.serve = ev.target.value;
     else if (ev.target.id === "ck-paste") ui.paste = ev.target.value;
+    else if (ev.target.id === "ck-url") ui.url = ev.target.value;
+    else if (ev.target.id === "ck-file" && ev.target.files && ev.target.files[0]) {
+      const file = ev.target.files[0];
+      ev.target.value = "";
+      file.text().then((text) => {
+        try { loadDocument(text); }
+        catch (e) { ui.pasteErr = e.message || "That file is not a recipe I can read."; }
+        render();
+      }).catch((e) => { ui.pasteErr = "file: " + (e.message || "could not read the file"); render(); });
+    }
+    else if (ev.target.id === "ck-took") ui.took = { step: ev.target.dataset.step, mins: ev.target.value };
+    else if (ev.target.id === "gr-batches") {
+      const v = parseFloat(ev.target.value), other = $("gr-count");
+      if (v > 0) { ui.batches[ev.target.dataset.node] = v; if (other) other.value = fmtNum(v * +other.dataset.yield); }
+    }
+    else if (ev.target.id === "gr-count") {
+      const v = parseFloat(ev.target.value) / +ev.target.dataset.yield;
+      if (v > 0) { ui.batches[ev.target.dataset.node] = v; $("gr-batches").value = fmtNum(v); }
+    }
     else if (ev.target.dataset.ready) { const k = ev.target.dataset.ready; ev.target.checked ? ui.ready.add(k) : ui.ready.delete(k); }
   });
-  $("ck-pane").addEventListener("click", (ev) => {
+  $("views").addEventListener("change", (ev) => {
+    const el = ev.target;
+    if (el.dataset.tick !== undefined) {
+      const t = { ...ticks() };
+      if (el.checked) t[el.dataset.tick] = el.dataset.sig; else delete t[el.dataset.tick];
+      setTicks(t); renderCook();
+      const again = document.querySelector(`input[data-tick="${CSS.escape(el.dataset.tick)}"]`); if (again) again.focus();
+    } else if (el.dataset.shop) {
+      const v = parseFloat(el.value);
+      delete ui.batches[el.dataset.shop];
+      humanAct(() => { if (!(v > 0)) throw new Error("batches: must be a number above 0"); return acts.shop({ id: el.dataset.shop, batches: v }); });
+    }
+  });
+  $("views").addEventListener("click", (ev) => {
     const b = ev.target.closest("button[data-act]"); if (!b) return;
     const s = lastSess, a = b.dataset.act;
-    if (a === "pick") humanAct(() => acts.pick(b.dataset.id));
-    else if (a === "start") humanAct(() => { const r = acts.start({ id: s.recipe, serve_at: ui.serve.trim() || null }); ui.tab = "cook"; return r; });
+    if (a === "pick") { if (humanAct(() => openRecipe({ id: b.dataset.id }))) window.scrollTo(0, 0); }
+    else if (a === "start") { if (humanAct(() => acts.start({ id: s.recipe, serve_at: ui.serve.trim() || null }))) openCook(); }
     else if (a === "next") humanAct(() => acts.move(1));
     else if (a === "prev") humanAct(() => acts.move(-1));
     else if (a === "timer") humanAct(() => acts.timer({}));
     else if (a === "untimer") humanAct(() => acts.untimer({ id: b.dataset.id }));
-    else if (a === "finish") humanAct(() => { const r = acts.finish(); ui.finished = r.tree ? { title: r.tree.name } : null; return r; });
-    else if (a === "rate") humanAct(() => { const t = current().tree; ui.finished = null; return t ? acts.rate(t.node, t.rev, +b.dataset.r) : null; });
+    else if (a === "finish") humanAct(() => finishCook());
+    else if (a === "rate") humanAct(() => { const t = current().tree; ui.finished = null; return t ? rateAct({ id: t.node, rev: t.rev, rating: +b.dataset.r }) : null; });
+    else if (a === "took") humanAct(() => { const r = acts.took({ mins: parseFloat($("ck-took").value) }); ui.took = { step: "", mins: "" }; return r; });
     else if (a === "skiprate") humanAct(() => { ui.finished = null; });
-    else if (a === "paste") {
+    else if (a === "gr-add") {
+      const id = b.dataset.id, v = parseFloat($("gr-batches").value);
+      humanAct(() => { if (!(v > 0)) throw new Error("batches: must be a number above 0"); const r = acts.shop({ id, batches: ui.batches[id] ?? v }); delete ui.batches[id]; return r; });
+    }
+    else if (a === "gr-remove") { delete ui.batches[b.dataset.id]; humanAct(() => acts.shop({ id: b.dataset.id, batches: 0 })); }
+    else if (a === "gr-copy") copyGrocery();
+    else if (a === "gr-print") window.print();
+    else if (a === "gr-untick" || a === "gr-untick-no" || a === "gr-untick-yes") {
+      if (a === "gr-untick-yes") setTicks({});
+      ui.unticking = a === "gr-untick";
+      renderCook();
+      const next = document.querySelector(ui.unticking ? '[data-act="gr-untick-no"]' : a === "gr-untick-no" ? '[data-act="gr-untick"]' : "#sec-trip input[data-tick]");
+      if (next) next.focus({ preventScroll: true });
+    }
+    else if (a === "paste" || a === "url") {
       ui.msg = "";
-      const raw = ui.paste;
+      if (a === "url") {
+        const box = document.getElementById("ck-url");
+        const url = String((box && box.value) || ui.url || "").trim();
+        ui.url = url;
+        if (!url) { ui.pasteErr = "url: missing"; render(); return; }
+        ui.pasteErr = "";
+        fetch(url).then((res) => {
+          if (!res.ok) throw new Error("url: the browser read HTTP " + res.status);
+          return res.text();
+        }).then((text) => {
+          try { loadDocument(text); }
+          catch (e) { ui.pasteErr = e.message || "That page is not a recipe I can read."; }
+          render();
+        }).catch((e) => {
+          const m = String(e.message || e);
+          ui.pasteErr = m.startsWith("url:") ? m : "url: the browser could not read that response (" + m + ")";
+          render();
+        });
+        return;
+      }
+      const box = document.getElementById("ck-paste");
+      const raw = box && String(box.value).trim() ? box.value : ui.paste;
       if (!String(raw).trim()) ui.pasteErr = "The box is empty. Paste a recipe, then load it.";
       else {
-        let recipe;
-        try { recipe = JSON.parse(raw); }
-        catch (e) { recipe = undefined; }
-        if (recipe === undefined) ui.pasteErr = "That is not a recipe I can read. Check the text and try again.";
-        else {
-          try { record(COOK, acts.load(recipe)); ui.paste = ""; ui.pasteErr = ""; }
-          catch (e) {
-            const m = String(e.message || "");
-            ui.pasteErr = /not valid JSON|Unexpected |in JSON at position|Expected property/i.test(m)
-              ? "That is not a recipe I can read. Check the text and try again."
-              : m;
-          }
+        try { loadDocument(raw); }
+        catch (e) {
+          const m = String(e.message || "");
+          ui.pasteErr = /not valid JSON|no application\/ld\+json/i.test(m)
+            ? "That is not a recipe I can read. Check the text and try again."
+            : m;
         }
       }
       render();
@@ -1134,7 +1506,6 @@ function wireCook() {
 }
 
 (async function boot() {
-  if (window.matchMedia && matchMedia("(max-width: 760px)").matches) $("privacy-box").open = false;
   try {
     BIN = Uint8Array.from(atob(WASM_B64), (c) => c.charCodeAt(0));
     await instantiate();
@@ -1155,14 +1526,14 @@ function wireCook() {
         const r = call({ op: "rebase", seed, saved: JSON.parse(saved), ...(was && Number.isInteger(was.len) ? { saved_seed_len: was.len } : {}) });
         try { localStorage.setItem("fondue.log.v2.previous", saved); } catch (e) {}
         save();
-        note = "The recipes were updated. Your settings and ratings were kept" + (r.skipped ? ` (${r.skipped} no longer fit and were left out)` : "") + ".";
+        note = "The recipes were updated. Your own recipes, settings and ratings were kept" + (r.skipped ? ` (${r.skipped} no longer fit and were left out)` : "") + ".";
       } catch (e) {
         try { call({ op: "load", events: JSON.parse(saved) }); } catch (e2) { call({ op: "load", events: seed }); }
       }
     }
     try { if (!saved || (was && was.id === seedId) || note) localStorage.setItem(SEED_KEY, JSON.stringify({ id: seedId, len: seed.length })); } catch (e) {}
-    wire(); wireCook(); $("agent").hidden = false; render();
-    $("boot").hidden = true; showRoute(); window.addEventListener("hashchange", showRoute);
+    wire(); wireCook(); wireShell(); render();
+    $("boot").hidden = true; showRoute(); window.addEventListener("hashchange", showRoute); baselineBanner();
     if (note) toast(note);
   } catch (e) {
     $("boot").textContent = "The engine did not start: " + e.message;

@@ -153,6 +153,39 @@ pub struct Step {
     /// the canonical form, so steps without it keep their content ids.
     #[serde(default)]
     pub why: String,
+    /// A time band for a step nobody sets a timer for ("rolling takes 8 to 15
+    /// minutes"). Such a step has no set time: `mins` is 0. Absent for every other
+    /// step, so their content ids are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimate: Option<Estimate>,
+}
+
+/// An estimated time, in minutes. Cooks' recorded times (`time_log`) check it.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Estimate {
+    pub low: f64,
+    pub high: f64,
+}
+
+pub const MAX_STEP_MINS: f64 = 1440.0;
+
+impl Step {
+    /// The least time this step is counted as.
+    pub fn low_mins(&self) -> f64 {
+        self.estimate.map_or(self.mins, |e| e.low)
+    }
+    /// The most.
+    pub fn high_mins(&self) -> f64 {
+        self.estimate.map_or(self.mins, |e| e.high)
+    }
+    pub fn check_time(&self) -> Result<(), String> {
+        match self.estimate {
+            Some(e) if self.mins != 0.0 => Err(format!("{}: a step has a set time or an estimate, not both ({} and {}-{})", self.verb, self.mins, e.low, e.high)),
+            Some(e) if !(e.low > 0.0 && e.low <= e.high && e.high <= MAX_STEP_MINS) => Err(format!("{}: estimate must be above 0, low no more than high, at most {}", self.verb, MAX_STEP_MINS)),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// A recipe-local delta triggered by what a slot is bound to.

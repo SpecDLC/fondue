@@ -66,8 +66,25 @@ pub enum Event {
     /// are on, running timers. Replaces the cook's whole session, so undoing a
     /// move is appending the earlier session. `Pref` stays for lasting settings.
     Session { cook: String, session: Session },
-    /// Take back a `CookLog` by its position in the log. The log itself is never
-    /// edited: this event removes the outcome from the projection.
+    /// What is on a cook's grocery list: which recipes, and how many batches of
+    /// each. Replaces the whole list, so undoing a change is appending the
+    /// earlier list. The ingredients are projected from it, never stored.
+    Shop { cook: String, list: Vec<ShopLine> },
+    /// How long a cook found something really took: one step, named by its own
+    /// words, or the whole recipe when `step` is empty. This is the record that
+    /// estimates are checked against.
+    TimeLog {
+        cook: String,
+        node: NodeId,
+        rev: RevId,
+        #[serde(default)]
+        step: String,
+        mins: f64,
+        #[serde(default)]
+        note: String,
+    },
+    /// Take back a `CookLog` or a `TimeLog` by its position in the log. The log
+    /// itself is never edited: this event removes the record from the projection.
     Retract { seq: usize, by: String },
     /// Names one edit, made by hand or by an agent, and the events that put it
     /// back. Appended right after the edit's own events. `after` is filled in by
@@ -95,11 +112,24 @@ fn field_name(ev: &Event) -> &'static str {
         Event::Pref { set: PrefOp::Canons { .. }, .. } => "the house style",
         Event::Pref { set: PrefOp::Know { .. }, .. } => "that \"I know this\" setting",
         Event::Session { .. } => "the cook in progress",
+        Event::Shop { .. } => "your grocery list",
         Event::Head { .. } => "that recipe's version",
-        Event::Retract { .. } => "that rating",
+        Event::Retract { .. } => "that record",
         _ => "something it changed",
     }
 }
+
+/// One recipe on a grocery list.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ShopLine {
+    pub recipe: NodeId,
+    /// How many times the recipe's own yield. Above 0, at most `MAX_BATCHES`.
+    pub batches: f64,
+}
+
+pub const MAX_BATCHES: f64 = 100.0;
+pub const MAX_SHOP_LINES: usize = 50;
 
 /// A cook's moment-to-moment state. Not a kitchen setting.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
@@ -158,6 +188,18 @@ pub struct CookLogRec {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TimeRec {
+    pub cook: String,
+    pub node: NodeId,
+    pub rev: RevId,
+    /// The step's text, or empty for the whole recipe.
+    pub step: String,
+    pub mins: f64,
+    pub note: String,
+    pub seq: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct LabelRec {
     pub node: NodeId,
     pub rev: RevId,
@@ -177,9 +219,13 @@ pub struct State {
     pub canons: BTreeMap<String, Canon>,
     pub profiles: BTreeMap<String, Profile>,
     pub logs: Vec<CookLogRec>,
+    /// Recorded times, oldest first.
+    pub times: Vec<TimeRec>,
     pub labels: Vec<LabelRec>,
     pub published: BTreeSet<RevId>,
     pub sessions: BTreeMap<String, Session>,
+    /// Each cook's grocery list.
+    pub shops: BTreeMap<String, Vec<ShopLine>>,
     /// Seqs of `Edit` records that have been undone.
     pub undone: BTreeSet<usize>,
 }
@@ -392,8 +438,9 @@ impl State {
                 }
             }
             Event::Session { cook, .. } => json!(self.sessions.get(cook).cloned().unwrap_or_default()),
+            Event::Shop { cook, .. } => json!(self.shops.get(cook).cloned().unwrap_or_default()),
             Event::Head { scope, node, .. } => json!(self.heads.get(scope).and_then(|m| m.get(node))),
-            Event::Retract { seq, .. } => json!(self.logs.iter().any(|l| l.seq == *seq)),
+            Event::Retract { seq, .. } => json!(self.logs.iter().any(|l| l.seq == *seq) || self.times.iter().any(|t| t.seq == *seq)),
             _ => Value::Null,
         }
     }
@@ -435,6 +482,7 @@ impl State {
             }
             Event::Head { scope, node, rev, by } => Event::Head { rev: self.resolve_rev(&node, &rev)?, scope, node, by },
             Event::CookLog { cook, node, rev, rating, note } => Event::CookLog { rev: self.resolve_rev(&node, &rev)?, cook, node, rating, note },
+            Event::TimeLog { cook, node, rev, step, mins, note } => Event::TimeLog { rev: self.resolve_rev(&node, &rev)?, cook, node, step, mins, note },
             Event::Label { node, rev, label, by } => Event::Label { rev: self.resolve_rev(&node, &rev)?, node, label, by },
             Event::Publish { node, rev, by } => Event::Publish { rev: self.resolve_rev(&node, &rev)?, node, by },
             Event::Session { cook, session } => {
@@ -447,6 +495,24 @@ impl State {
                     return Err("timer mins must be a non-negative number".into());
                 }
                 Event::Session { cook, session }
+            }
+            Event::Shop { cook, list } => {
+                if list.len() > MAX_SHOP_LINES {
+                    return Err(format!("list: at most {} recipes", MAX_SHOP_LINES));
+                }
+                for (i, line) in list.iter().enumerate() {
+                    let kind = self.tip(&line.recipe).map(|r| self.revs[r].body.kind());
+                    if !matches!(kind, Some("preparation" | "gathering")) {
+                        return Err(format!("list[{}].recipe: unknown recipe {}", i, line.recipe));
+                    }
+                    if !(line.batches > 0.0 && line.batches <= MAX_BATCHES) {
+                        return Err(format!("list[{}].batches: must be above 0 and at most {}", i, MAX_BATCHES));
+                    }
+                    if list[..i].iter().any(|x| x.recipe == line.recipe) {
+                        return Err(format!("list[{}].recipe: {} is on the list twice", i, line.recipe));
+                    }
+                }
+                Event::Shop { cook, list }
             }
             other => other,
         };
@@ -461,6 +527,11 @@ impl State {
                 }
                 if parent.is_none() && self.node_revs.contains_key(node) {
                     return Err(format!("{} already exists; a new revision needs a parent", node));
+                }
+                if let Body::Preparation(p) = body {
+                    for s in p.steps.iter().chain(p.variants.iter().flat_map(|v| v.delta.add_steps.iter())) {
+                        s.check_time()?;
+                    }
                 }
                 self.check_no_cycle(node, body)?;
                 let id = content_id(node, parent, author, msg, body, forked_from);
@@ -536,6 +607,22 @@ impl State {
                 self.logs.push(CookLogRec { cook: cook.clone(), node: node.clone(), rev: rev.clone(), rating: *rating, note: note.clone(), seq });
                 format!("cook_log {} rated {}@{} {}", cook, node, short(rev), rating)
             }
+            Event::TimeLog { cook, node, rev, step, mins, note } => {
+                if !(*mins > 0.0 && *mins <= MAX_STEP_MINS) {
+                    return Err(format!("mins: must be above 0 and at most {}", MAX_STEP_MINS));
+                }
+                let body = &self.revs[rev].body;
+                let known = match body {
+                    Body::Preparation(p) => step.is_empty() || p.steps.iter().chain(p.variants.iter().flat_map(|v| v.delta.add_steps.iter())).any(|s| &s.text == step),
+                    Body::Gathering(_) => step.is_empty(),
+                    _ => return Err(format!("{} is not a recipe", node)),
+                };
+                if !known {
+                    return Err(format!("step: {} has no step that says {:?}", node, step));
+                }
+                self.times.push(TimeRec { cook: cook.clone(), node: node.clone(), rev: rev.clone(), step: step.clone(), mins: *mins, note: note.clone(), seq });
+                format!("time_log {} {}@{} {} min", cook, node, short(rev), mins)
+            }
             Event::Label { node, rev, label, by } => {
                 self.labels.push(LabelRec { node: node.clone(), rev: rev.clone(), label: label.clone(), by: by.clone() });
                 format!("label {}@{} {}", node, short(rev), label)
@@ -548,16 +635,21 @@ impl State {
                 self.sessions.insert(cook.clone(), session.clone());
                 format!("session {}", cook)
             }
+            Event::Shop { cook, list } => {
+                self.shops.insert(cook.clone(), list.clone());
+                format!("shop {}", cook)
+            }
             Event::Retract { seq, .. } => {
-                if !matches!(self.log.get(*seq), Some(Event::CookLog { .. })) {
-                    return Err(format!("#{} is not a cook_log", seq));
+                if !matches!(self.log.get(*seq), Some(Event::CookLog { .. } | Event::TimeLog { .. })) {
+                    return Err(format!("#{} is not a cook_log or a time_log", seq));
                 }
-                let before = self.logs.len();
+                let before = self.logs.len() + self.times.len();
                 self.logs.retain(|l| l.seq != *seq);
-                if self.logs.len() == before {
-                    return Err(format!("cook_log #{} was already taken back", seq));
+                self.times.retain(|t| t.seq != *seq);
+                if self.logs.len() + self.times.len() == before {
+                    return Err(format!("record #{} was already taken back", seq));
                 }
-                format!("retract cook_log #{}", seq)
+                format!("retract #{}", seq)
             }
             Event::Edit { .. } | Event::Undo { .. } => unreachable!("handled in apply"),
         };

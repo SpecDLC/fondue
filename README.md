@@ -14,7 +14,7 @@ This is **prototype 0.3**: a Rust engine compiled to WebAssembly, and a single-p
 - **Canons and contracts.** Cooks subscribe to curated sets of rules (`must` and `should`), in priority order, with a dial: off, advise or enforce. A bound child answers to the rules of everything it *is*, not just what the slot asked for.
 - **Facts flow up.** `"fat": "@slot:fat.fat"` lets a béchamel's contract see that its roux is olive oil.
 - **Variants** are recipe-local deltas triggered by a binding. Velveeta drops the béchamel; salted butter drops the added salt.
-- **Everything is an event.** Content-addressed commits (canonical JSON plus the schema tag `fondue/1`), heads per scope (`main`, `canon:x`, `cook:y`), canons, profiles, cook logs, labels and publishes. State is a fold of the log, and every view is a projection.
+- **Everything is an event.** Content-addressed commits (canonical JSON plus the schema tag `fondue/1`), heads per scope (`main`, `canon:x`, `cook:y`), canons, profiles, cook logs, grocery lists, recorded times, labels and publishes. State is a fold of the log, and every view is a projection.
 
 ## The contract: acceptance criteria
 
@@ -29,7 +29,7 @@ The demo is built against written, falsifiable acceptance criteria in [`ac/`](ac
 
 ```
 ac/                  acceptance criteria (draft)
-crates/fondue-core   Rust: event log → projections (resolve, portal, lockfile, diff)
+crates/fondue-core   Rust: event log → projections (resolve, portal, lockfile, diff, grocery)
 crates/fondue-wasm   C ABI shell: JSON in, JSON out. No wasm-bindgen.
 seed/                build_seed.py writes events.json, the sample log: butter → béchamel → mac & cheese → dinner
 web/                 Demo page template and a Node smoke test

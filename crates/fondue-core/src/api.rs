@@ -1,9 +1,10 @@
 //! A JSON-in, JSON-out command surface. The browser (through WASM) and native
 //! tests both drive the engine through `Engine::call`.
 
+use crate::grocery::grocery;
 use crate::model::*;
 use crate::resolve::{diff, lock, portal, Resolver};
-use crate::state::{Event, State};
+use crate::state::{Event, ShopLine, State};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -25,22 +26,31 @@ enum Cmd {
     /// The node catalog grouped by kind.
     Catalog {},
     Events {},
-    /// Turn a recipe written as plain JSON into commits, atomically.
+    /// Turn a recipe into commits, atomically. Accepts Fondue JSON, a schema.org
+    /// Recipe, JSON-LD that contains one Recipe, or HTML whose only Recipe is
+    /// an `application/ld+json` block.
     Import { recipe: Value, cook: String },
+    /// schema.org Recipe JSON-LD. One node, or every preparation and gathering
+    /// on the log when `node` is omitted.
+    Export { #[serde(default)] node: Option<String> },
     /// A cook's session (empty if they have none).
     Session { cook: String },
+    /// The recipes on a cook's grocery list (empty if they have none).
+    Shop { cook: String },
+    /// The ingredients for a cook's grocery list, or for `list` when given.
+    Grocery { cook: String, #[serde(default)] list: Option<Vec<ShopLine>>, #[serde(default)] profile: Option<Profile> },
     Profile { cook: String },
     Canons {},
     /// Every recorded edit, oldest first, with whether its Undo can run now.
     Edits {},
     /// A content id for a seed log, stored next to the saved log so a newer seed can be noticed.
     SeedId { events: Value },
-    /// Load `seed`, then replay the visitor's own `pref`, `cook_log`, `session`, `edit` and `undo`
-    /// events from `saved` (everything after its first `saved_seed_len` events).
-    /// A cook_log that was taken back is dropped with its retract. An event that
-    /// no longer fits the new seed is skipped and counted, never fatal. An `undo` is
-    /// renumbered to its edit's new position, and skipped if that edit was not replayed.
+    /// Load `seed`, then replay what the visitor added after the first `saved_seed_len`
+    /// events of `saved`: their imported and saved recipes, and their `pref`, `cook_log`,
+    /// `time_log`, `session`, `shop`, `edit` and `undo` events. See `rebase`.
     Rebase { seed: Vec<Event>, saved: Vec<Event>, #[serde(default)] saved_seed_len: Option<usize> },
+    /// How long cooks said one recipe's steps really took.
+    Times { node: NodeId },
 }
 
 #[derive(Default)]
@@ -108,7 +118,14 @@ impl Engine {
                 Ok(json!(items))
             }
             Cmd::Import { recipe, cook } => self.import(&recipe, &cook),
+            Cmd::Export { node } => self.export(node.as_deref()),
             Cmd::Session { cook } => Ok(serde_json::to_value(self.state.sessions.get(&cook).cloned().unwrap_or_default()).unwrap()),
+            Cmd::Shop { cook } => Ok(serde_json::to_value(self.state.shops.get(&cook).cloned().unwrap_or_default()).unwrap()),
+            Cmd::Grocery { cook, list, profile } => {
+                let p = self.profile(&cook, profile);
+                let list = list.or_else(|| self.state.shops.get(&cook).cloned()).unwrap_or_default();
+                Ok(serde_json::to_value(grocery(&self.state, &p, &list)).unwrap())
+            }
             Cmd::Events {} => Ok(serde_json::to_value(&self.state.log).unwrap()),
             Cmd::Profile { cook } => Ok(serde_json::to_value(self.profile(&cook, None)).unwrap()),
             Cmd::Edits {} => {
@@ -126,48 +143,11 @@ impl Engine {
             }
             Cmd::SeedId { events } => Ok(json!(crate::state::digest(&events))),
             Cmd::Rebase { seed, saved, saved_seed_len } => {
-                let old_len = match saved_seed_len {
-                    Some(n) if n <= saved.len() => n,
-                    Some(n) => return Err(format!("saved log is shorter than its seed ({} < {})", saved.len(), n)),
-                    // A log saved before seeds had ids: treat it as seeded if it starts with the same kinds of events.
-                    None => {
-                        let n = seed.len();
-                        let same = saved.len() >= n && saved[..n].iter().zip(seed.iter()).all(|(a, b)| std::mem::discriminant(a) == std::mem::discriminant(b));
-                        if !same {
-                            return Err("saved log does not start with a seed".into());
-                        }
-                        n
-                    }
-                };
-                let taken_back: BTreeSet<usize> = saved[old_len..].iter().filter_map(|e| match e { Event::Retract { seq, .. } => Some(*seq), _ => None }).collect();
-                let mut st = State::from_events(seed)?;
-                let (mut replayed, mut skipped) = (0, 0);
-                // Old log position -> new log position, so an Undo still names its own Edit record.
-                let mut moved: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
-                for (i, ev) in saved.into_iter().enumerate().skip(old_len) {
-                    let ev = match ev {
-                        Event::Pref { .. } | Event::Session { .. } | Event::Edit { .. } => ev,
-                        Event::CookLog { .. } if !taken_back.contains(&i) => ev,
-                        Event::Undo { undoes, by } => match moved.get(&undoes) {
-                            Some(&n) => Event::Undo { undoes: n, by },
-                            // Its edit was not replayed: nothing to undo here.
-                            None => { skipped += 1; continue; }
-                        },
-                        _ => continue,
-                    };
-                    let mut next = st.clone();
-                    let at = next.log.len();
-                    if next.apply(ev).is_ok() {
-                        moved.insert(i, at);
-                        st = next;
-                        replayed += 1;
-                    } else {
-                        skipped += 1;
-                    }
-                }
-                self.state = st;
-                Ok(json!({ "replayed": replayed, "skipped": skipped, "events": self.state.log.len() }))
+                let r = crate::rebase::rebase(seed, saved, saved_seed_len)?;
+                self.state = r.state;
+                Ok(json!({ "replayed": r.replayed, "skipped": r.skipped, "events": self.state.log.len() }))
             }
+            Cmd::Times { node } => Ok(serde_json::to_value(self.state.times.iter().filter(|t| t.node == node).collect::<Vec<_>>()).unwrap()),
             Cmd::Canons {} => Ok(serde_json::to_value(&self.state.canons).unwrap()),
         }
     }
@@ -176,7 +156,8 @@ impl Engine {
     /// Only a fully applied recipe replaces the state, so a refusal appends nothing.
     /// Errors name the bad field ("steps[2].verb: missing").
     fn import(&mut self, recipe: &Value, cook: &str) -> Result<Value, String> {
-        let r = parse_recipe(recipe)?;
+        let native = crate::schema::normalize_import(recipe)?;
+        let r = parse_recipe(&native)?;
         let node = format!("p:{}", r.id);
         let st = &self.state;
         if let Some(first) = st.node_revs.get(&node).and_then(|v| v.first()) {
@@ -249,6 +230,38 @@ impl Engine {
         let appended = next.log.len() - self.state.log.len();
         self.state = next;
         Ok(json!({ "node": node, "rev": rev, "prev_rev": prev, "created": made, "events": appended, "unchanged": same }))
+    }
+
+    fn export(&self, node: Option<&str>) -> Result<Value, String> {
+        let Some(raw) = node.map(str::trim).filter(|s| !s.is_empty()) else {
+            let mut graph = vec![];
+            for (id, revs) in &self.state.node_revs {
+                let Some(rev) = self.state.head("main", id).or_else(|| revs.last()) else { continue };
+                if let Some(doc) = crate::schema::recipe_from_body(&self.state.revs[rev].body) {
+                    graph.push(doc);
+                }
+            }
+            return Ok(json!({ "@context": "https://schema.org", "@graph": graph }));
+        };
+        let id = self.recipe_node(raw)?;
+        let rev = self
+            .state
+            .head("main", &id)
+            .or_else(|| self.state.tip(&id))
+            .cloned()
+            .ok_or_else(|| format!("unknown recipe {raw}"))?;
+        crate::schema::recipe_from_body(&self.state.revs[&rev].body).ok_or_else(|| format!("{id} is not a recipe"))
+    }
+
+    fn recipe_node(&self, raw: &str) -> Result<String, String> {
+        let bare = raw.strip_prefix("p:").or_else(|| raw.strip_prefix("g:")).unwrap_or(raw);
+        for id in [raw.to_string(), format!("p:{bare}"), format!("g:{bare}")] {
+            let Some(rev) = self.state.head("main", &id).or_else(|| self.state.tip(&id)) else { continue };
+            if crate::schema::recipe_from_body(&self.state.revs[rev].body).is_some() {
+                return Ok(id);
+            }
+        }
+        Err(format!("unknown recipe {raw}"))
     }
 }
 
@@ -354,7 +367,13 @@ fn parse_recipe(v: &Value) -> Result<RecipeIn, String> {
             Some(Value::String(w)) => w.trim().to_string(),
             Some(_) => return Err(format!("{}why: must be a string", path)),
         };
-        steps.push(Step { verb: text(so, &path, "verb", false)?, text: text(so, &path, "text", false)?, mins, attend, uses, cue: text(so, &path, "cue", true)?, why });
+        let estimate = match so.get("estimate") {
+            None | Some(Value::Null) => None,
+            Some(e) => Some(serde_json::from_value::<Estimate>(e.clone()).map_err(|_| format!("{}estimate: must be {{ \"low\": minutes, \"high\": minutes }}", path))?),
+        };
+        let step = Step { verb: text(so, &path, "verb", false)?, text: text(so, &path, "text", false)?, mins, attend, uses, cue: text(so, &path, "cue", true)?, why, estimate };
+        step.check_time().map_err(|e| format!("{}estimate: {}", path, e))?;
+        steps.push(step);
     }
     Ok(RecipeIn { id, title, serves, slots, steps })
 }

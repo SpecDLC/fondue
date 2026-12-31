@@ -126,3 +126,114 @@ fn edits_and_undos_survive_a_new_seed_and_undo_points_at_the_moved_edit() {
     ok(&mut fresh, json!({"op": "append", "event": {"type": "undo", "undoes": s2 + shift, "by": "patrick"}}));
     assert_eq!(run(&mut fresh, json!({"op": "append", "event": {"type": "undo", "undoes": s2 + shift, "by": "patrick"}}))["ok"], false);
 }
+
+// ---------------------------------------------------------------- recipes the visitor added
+
+/// A revised seed: built-in recipes changed in place (so their revision ids change), not only added to.
+fn revised_seed() -> Vec<Value> {
+    let mut s = seed();
+    for ev in s.iter_mut() {
+        if ev["type"] == "commit" && ev["node"] == "p:bechamel-classic" {
+            ev["body"]["steps"][0]["text"] = json!("Warm the milk until it steams.");
+        }
+    }
+    s
+}
+fn soup(id: &str) -> Value {
+    json!({"id": id, "title": "Family Soup", "serves": "4",
+        "slots": [{ "id": "base", "role": "aromatics", "concept": "c:mirepoix", "qty": "2 cups" },
+                  { "id": "stock", "role": "liquid", "concept": "c:chicken-stock", "qty": "8 cups", "bind": "i:chicken-stock" }],
+        "steps": [{ "verb": "SIMMER", "text": "Simmer it all.", "mins": 20, "attend": false, "uses": ["base", "stock"], "cue": "soft" }]})
+}
+fn append(e: &mut Engine, event: Value) -> u64 {
+    ok(e, json!({"op": "append", "event": event}))["seq"].as_u64().unwrap()
+}
+fn import(e: &mut Engine, recipe: Value) {
+    ok(e, json!({"op": "import", "recipe": recipe, "cook": "patrick"}));
+}
+fn sheet(e: &mut Engine, node: &str) -> Value {
+    ok(e, json!({"op": "view", "root": node, "cook": "patrick"}))["tree"].clone()
+}
+/// What a sheet says, without revision ids.
+fn said(t: &Value) -> Value {
+    let slots: Vec<Value> = t["slots"].as_array().unwrap().iter().map(|s| json!([s["id"], s["role"], s["qty"], s["child"]["node"]])).collect();
+    json!({"name": t["name"], "yields": t["yields"], "slots": slots, "steps": t["steps"]})
+}
+fn rebase(seed_now: Vec<Value>, saved: &Value) -> (Engine, Value) {
+    let mut e = Engine::default();
+    let r = ok(&mut e, json!({"op": "rebase", "seed": seed_now, "saved": saved, "saved_seed_len": seed().len()}));
+    (e, r)
+}
+
+#[test]
+fn an_imported_recipe_survives_a_seed_revision() {
+    let mut e = Engine::default();
+    ok(&mut e, json!({"op": "load", "events": seed()}));
+    import(&mut e, soup("family-soup"));
+    import(&mut e, json!({"@type": "Recipe", "name": "Pasted Stew", "recipeIngredient": ["1 lb beef"], "recipeInstructions": ["Simmer."]}));
+    let rating = append(&mut e, json!({"type": "cook_log", "cook": "patrick", "node": "p:family-soup", "rev": "^", "rating": 5}));
+    append(&mut e, json!({"type": "edit", "by": "patrick", "text": "Logged 5 stars", "undo": [{"type": "retract", "seq": rating, "by": "patrick"}]}));
+    append(&mut e, json!({"type": "session", "cook": "patrick", "session": {"recipe": "p:family-soup", "active": true, "step": 0}}));
+    append(&mut e, json!({"type": "shop", "cook": "patrick", "list": [{"recipe": "p:family-soup", "batches": 2.0}, {"recipe": "p:pasted-stew", "batches": 1.0}]}));
+    let (soup_before, stew_before) = (said(&sheet(&mut e, "p:family-soup")), said(&sheet(&mut e, "p:pasted-stew")));
+    let saved = ok(&mut e, json!({"op": "events"}));
+
+    let (mut now, r) = rebase(revised_seed(), &saved);
+    assert_eq!(r["skipped"], 0, "{r}");
+    assert_eq!(said(&sheet(&mut now, "p:family-soup")), soup_before);
+    assert_eq!(said(&sheet(&mut now, "p:pasted-stew")), stew_before);
+    assert_eq!(sheet(&mut now, "p:family-soup")["outcome_n"], 1, "the rating on their recipe is kept");
+    assert_eq!(ok(&mut now, json!({"op": "session", "cook": "patrick"}))["recipe"], "p:family-soup");
+    assert_eq!(ok(&mut now, json!({"op": "shop", "cook": "patrick"})).as_array().unwrap().len(), 2);
+    // The built-in revision did reach them, and they can still load their recipe again.
+    assert_eq!(sheet(&mut now, "p:bechamel-classic")["steps"][0]["text"], "Warm the milk until it steams.");
+    import(&mut now, soup("family-soup"));
+    // Undo of the rating still takes back that rating, at its new place in the log.
+    let edits = ok(&mut now, json!({"op": "edits"}));
+    append(&mut now, json!({"type": "undo", "undoes": edits[0]["seq"], "by": "patrick"}));
+    assert_eq!(sheet(&mut now, "p:family-soup")["outcome_n"], 0);
+    // And a second release keeps it too.
+    let again = ok(&mut now, json!({"op": "events"}));
+    let mut later = Engine::default();
+    let r = ok(&mut later, json!({"op": "rebase", "seed": newer_seed(), "saved": again, "saved_seed_len": revised_seed().len()}));
+    assert_eq!(r["skipped"], 0, "{r}");
+    assert_eq!(said(&sheet(&mut later, "p:family-soup")), soup_before);
+}
+
+#[test]
+fn a_saved_version_of_a_built_in_recipe_survives_when_its_source_is_revised() {
+    let mut e = Engine::default();
+    ok(&mut e, json!({"op": "load", "events": seed()}));
+    let classic = sheet(&mut e, "p:bechamel-classic")["rev"].clone();
+    let mut body = ok(&mut e, json!({"op": "get", "rev": classic}))["body"].clone();
+    body["name"] = json!("My Béchamel");
+    append(&mut e, json!({"type": "commit", "node": "p:bechamel-patrick", "author": "patrick", "msg": "Fork", "body": body, "forked_from": {"node": "p:bechamel-classic", "rev": classic}}));
+    append(&mut e, json!({"type": "publish", "node": "p:bechamel-patrick", "rev": "^", "by": "patrick"}));
+    append(&mut e, json!({"type": "pref", "cook": "patrick", "set": {"op": "choose", "key": "p:mac-and-cheese-nana/sauce", "node": "p:bechamel-patrick"}}));
+    let mine = said(&sheet(&mut e, "p:bechamel-patrick"));
+    let saved = ok(&mut e, json!({"op": "events"}));
+
+    let (mut now, r) = rebase(revised_seed(), &saved);
+    assert_eq!(r["skipped"], 0, "{r}");
+    assert_eq!(said(&sheet(&mut now, "p:bechamel-patrick")), mine);
+    assert_eq!(sheet(&mut now, "p:bechamel-patrick")["published"], true);
+    let mac = sheet(&mut now, "p:mac-and-cheese-nana");
+    assert_eq!(mac["slots"][0]["child"]["node"], "p:bechamel-patrick", "their pick still points at their version");
+}
+
+#[test]
+fn a_recipe_whose_id_a_new_built_in_takes_is_kept_beside_it() {
+    let mut e = Engine::default();
+    ok(&mut e, json!({"op": "load", "events": seed()}));
+    import(&mut e, soup("new-in-this-release"));
+    append(&mut e, json!({"type": "session", "cook": "patrick", "session": {"recipe": "p:new-in-this-release"}}));
+    append(&mut e, json!({"type": "shop", "cook": "patrick", "list": [{"recipe": "p:new-in-this-release", "batches": 1.0}]}));
+    let saved = ok(&mut e, json!({"op": "events"}));
+
+    let (mut now, r) = rebase(newer_seed(), &saved);
+    assert_eq!(r["skipped"], 0, "{r}");
+    assert_eq!(sheet(&mut now, "p:new-in-this-release")["name"], "New In This Release");
+    assert_eq!(sheet(&mut now, "p:new-in-this-release-yours")["name"], "Family Soup (yours)");
+    assert_eq!(ok(&mut now, json!({"op": "session", "cook": "patrick"}))["recipe"], "p:new-in-this-release-yours");
+    assert_eq!(ok(&mut now, json!({"op": "shop", "cook": "patrick"}))[0]["recipe"], "p:new-in-this-release-yours");
+}
