@@ -2,7 +2,9 @@
 
 **Claim.** Every edit on the page can be undone the same way, whoever made it. Edits made by hand on the page and edits made through `window.fondue` share one undo path. One Undo reverses the most recent edit that has not been undone, so that `get_sheet` and `get_state` equal what they were before that edit. Undo survives a page reload, only ever appends to the log, and never silently overwrites a newer change.
 
-**Interface.** The hosted page in a browser: its controls, the agent strip's DOM, `window.fondue` (`get_sheet`, `get_state`), the engine's `events`, and a page reload.
+The Undo banner and Activity are two presentations of this one operation (amended 2026-12-31, approved by Patrick). Local Trip ticks are not edits; SITE-13 covers them.
+
+**Interface.** The hosted page in a browser: its controls, the DOM of the Undo banner and Activity, `window.fondue` (`get_sheet`, `get_state`), the engine's `events`, and a page reload.
 
 **Forbids.**
 - An edit made by hand that offers no Undo.

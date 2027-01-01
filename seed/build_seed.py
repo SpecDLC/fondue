@@ -28,8 +28,11 @@ def slot(sid, role, concept, qty, bind=None):
     if bind: s["bind"] = {"node": bind}
     return s
 
-def step(verb, text, mins, uses=(), attend=False, cue=""):
-    return {"verb": verb, "text": text, "mins": mins, "uses": list(uses), "attend": attend, "cue": cue}
+def step(verb, text, mins, uses=(), attend=False, cue="", estimate=None):
+    s = {"verb": verb, "text": text, "mins": mins, "uses": list(uses), "attend": attend, "cue": cue}
+    # A time band (low, high) for a step nobody times. Left out entirely otherwise, so other ids never move.
+    if estimate: s["estimate"] = {"low": estimate[0], "high": estimate[1]}
+    return s
 
 # ---------- concepts (the curated core) ----------
 concept("c:cooking-fat", "Cooking fat")
@@ -70,6 +73,18 @@ item("i:cheddar-shredded", "Cheddar, pre-shredded bag", ["c:melting-cheese"], {"
 item("i:velveeta", "Velveeta, 8 oz block", ["c:melting-cheese"], {"anti_caking": False, "self_emulsifying": True}, brand="Velveeta")
 item("i:mixed-greens", "Mixed greens", ["c:greens"], {})
 item("i:red-wine-vinegar", "Red wine vinegar", ["c:vinegar"], {})
+
+# Uncle Mark's sausage balls. Their cheese lines ask for block cheddar, so a pantry
+# habit about melting cheese never swaps a bag of shreds or a processed block into them.
+concept("c:pork-sausage", "Pork sausage")
+concept("c:block-cheddar", "Block cheddar", extends="c:melting-cheese")
+concept("c:baking-mix", "Baking mix")
+item("i:jimmy-dean-hot", "Hot pork sausage, Jimmy Dean", ["c:pork-sausage"], {}, brand="Jimmy Dean")
+item("i:cheddar-extra-sharp-block", "Extra-sharp cheddar, block", ["c:block-cheddar"], {"anti_caking": False, "self_emulsifying": False, "package": "8 oz block"})
+item("i:bisquick", "Bisquick baking mix", ["c:baking-mix"], {}, brand="Bisquick")
+# The sharp block learns that it is block cheddar, sold by the 8 oz.
+commit("i:cheddar-block", "curated-core", {"kind": "item", "name": "Sharp cheddar, block", "implements": ["c:block-cheddar"],
+    "facts": {"anti_caking": False, "self_emulsifying": False, "package": "8 oz block"}}, "Block cheddar, sold in 8 oz", parent="^")
 
 # ---------- preparations ----------
 bech_facts = {"liquid": "@slot:liquid.liquid", "thickener": "@slot:starch.thickener", "fat": "@slot:fat.fat", "ratio_tbsp_per_cup": 2}
@@ -132,6 +147,19 @@ commit("p:green-salad", "curated-core", {
     "steps": [step("WHISK", "Vinegar, salt, then oil in a stream.", 3, ["oil", "vinegar"]),
               step("TOSS", "Dress the greens just before serving.", 1, ["greens"])]})
 
+commit("p:uncle-marks-sausage-balls", "patrick", {
+    "kind": "preparation", "name": "Uncle Mark's Sausage Balls", "yields": "48 sausage balls",
+    "slots": [slot("sausage", "hot pork sausage", "c:pork-sausage", "1 lb", "i:jimmy-dean-hot"),
+              slot("extra-sharp", "extra-sharp cheddar, hand-grated", "c:block-cheddar", "8 oz", "i:cheddar-extra-sharp-block"),
+              slot("sharp", "sharp cheddar, hand-grated", "c:block-cheddar", "4 oz", "i:cheddar-block"),
+              slot("mix", "baking mix", "c:baking-mix", "1¾ cups", "i:bisquick")],
+    "steps": [step("MIX", "Heat the oven to 350°F. Grate both cheeses by hand, never pre-shredded, then mix everything by hand.", 5, ["sausage", "extra-sharp", "sharp", "mix"], attend=True, cue="about 5 minutes of mixing, evenly combined"),
+              step("ROLL", "Balls smaller than ping-pong balls, one in each cup of a 48-cup mini muffin pan.", 0, ["sausage"], attend=True, estimate=(8, 15)),
+              step("BAKE", "350°F for 12 to 13 minutes.", 13),
+              step("FLIP", "Turn each one over with a fork.", 0, attend=True, estimate=(2, 2)),
+              step("BAKE", "About 5 minutes more, 18 in all.", 5, cue="the pork reads 160°F in the middle"),
+              step("REST", "Leave them 5 minutes before serving.", 5)]})
+
 commit("g:sunday-dinner", "patrick", {
     "kind": "gathering", "name": "Sunday Dinner", "serve": "6:30 PM",
     "slots": [slot("main", "main", "c:mac-and-cheese", "1 pan", "p:mac-and-cheese-nana"),
@@ -169,6 +197,9 @@ for cook, node, r, note in [
     ("kai", "p:bechamel-olive-oil", 3, "Fine for dairy-light."), ("rio", "p:bechamel-olive-oil", 2, "Bitter edge."),
     ("sam", "p:mac-and-cheese-nana", 5, "")]:
     ev.append({"type": "cook_log", "cook": cook, "node": node, "rev": "^", "rating": r, "note": note})
+
+ev.append({"type": "label", "node": "p:uncle-marks-sausage-balls", "rev": "^", "by": "patrick",
+           "label": "source: Jessica O'Donohue, “BEST SAUSAGE BALLS RECIPE EVER” https://youtu.be/gGaX8IHLVyk"})
 
 # ---------- the demo cook ----------
 ev.append({"type": "profile", "by": "patrick", "profile": {"cook": "patrick", "canons": ["home", "public-standards"], "dial": "advise",

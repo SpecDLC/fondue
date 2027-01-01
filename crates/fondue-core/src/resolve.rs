@@ -68,7 +68,10 @@ pub struct Resolved {
     pub steps: Vec<Step>,
     pub deltas: Vec<String>,
     pub own_mins: f64,
+    /// Set times plus the low end of any estimates.
     pub total_mins: f64,
+    /// The same with the high end. Equal to `total_mins` when nothing is estimated.
+    pub total_max_mins: f64,
     pub attend: Vec<Attend>,
     pub author: String,
     pub forked_from: Option<Pin>,
@@ -151,6 +154,7 @@ impl<'a> Resolver<'a> {
             deltas: vec![],
             own_mins: 0.0,
             total_mins: 0.0,
+            total_max_mins: 0.0,
             attend: vec![],
             author: r.author.clone(),
             forked_from: r.forked_from.clone(),
@@ -183,10 +187,12 @@ impl<'a> Resolver<'a> {
                 for (k, v) in &b.facts {
                     out.facts.insert(k.clone(), fact_value(v, &out.slots));
                 }
-                out.own_mins = out.steps.iter().map(|s| s.mins).sum();
+                out.own_mins = out.steps.iter().map(|s| s.low_mins()).sum();
                 let child_mins: f64 = live_children(&out.slots).map(|c| c.total_mins).sum();
                 // Known simplification: children run in sequence. Lanes come later.
                 out.total_mins = out.own_mins + child_mins;
+                let child_max: f64 = live_children(&out.slots).map(|c| c.total_max_mins).sum();
+                out.total_max_mins = out.steps.iter().map(|s| s.high_mins()).sum::<f64>() + child_max;
                 out.attend = out.steps.iter().filter(|s| s.attend).map(|s| Attend { from: out.name.clone(), verb: s.verb.clone() }).collect();
                 let bubbled: Vec<Attend> = live_children(&out.slots).flat_map(|c| c.attend.clone()).collect();
                 out.attend.extend(bubbled);
@@ -197,6 +203,7 @@ impl<'a> Resolver<'a> {
                 out.yields = b.serve.clone().unwrap_or_default();
                 // Dishes in a meal run in parallel: the meal takes as long as its longest dish.
                 out.total_mins = live_children(&out.slots).map(|c| c.total_mins).fold(0.0, f64::max);
+                out.total_max_mins = live_children(&out.slots).map(|c| c.total_max_mins).fold(0.0, f64::max);
                 out.attend = live_children(&out.slots).flat_map(|c| c.attend.clone()).collect();
             }
         }

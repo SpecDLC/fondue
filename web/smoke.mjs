@@ -65,13 +65,28 @@ const noVerb = call({ op: "import", recipe: { ...soup, id: "smoke-bad", steps: [
 if (noVerb.ok || !noVerb.error.includes("steps[0].verb") || nEvents() !== after) throw new Error("bad import was not refused cleanly: " + JSON.stringify(noVerb));
 console.log("import:", good.data.node, "applied;", noVerb.error);
 
+const schema = { "@context": "https://schema.org", "@type": "Recipe", name: "Schema Soup", recipeYield: "3 bowls",
+  recipeIngredient: ["2 cups broth"], recipeInstructions: [{ "@type": "HowToStep", text: "Simmer the broth." }] };
+const schemaIn = call({ op: "import", recipe: schema, cook: "patrick" });
+if (!schemaIn.ok) throw new Error("schema.org import failed: " + schemaIn.error);
+const schemaOut = call({ op: "export", node: schemaIn.data.node });
+if (!schemaOut.ok || schemaOut.data["@type"] !== "Recipe" || schemaOut.data.name !== "Schema Soup") throw new Error("schema.org export failed: " + JSON.stringify(schemaOut));
+const allLd = call({ op: "export" });
+if (!allLd.ok || !allLd.data["@graph"].some((d) => d["@type"] === "Recipe" && d.name === "Nana's Mac & Cheese")) throw new Error("seed recipes did not export");
+console.log("schema.org:", schemaOut.data.name, "graph", allLd.data["@graph"].length);
+
 // FONDUE-ENG-8: adding an optional `why` to Step leaves every content id in the seed log unchanged
 // unless a step's own fields change. SEED_IDS are pinned, not recomputed from a fresh hash on each run.
 // MELT, SALT, and SEASON are hands-on (attend true) in the seed. That is an intentional content edit,
 // so the béchamel and mac-and-cheese ids below were recorded again from the engine. The check still
 // fails if any other id moves.
+// The grocery list added the sausage balls (new ids), and one new revision of i:cheddar-block saying it is
+// block cheddar sold by the 8 oz. Its first revision is not a tip any more, so it is pinned on its own below.
+const SUPERSEDED_IDS = ["i:cheddar-block@c14a8dc1ef9ec999ef638c65000ef1c0"];
 const SEED_IDS = [
   "c:bechamel@18ad3c7cd04e620b7b410bd0c4fe315a",
+  "c:baking-mix@c088d5a0a324c1650b2b90cf01f0cb9e",
+  "c:block-cheddar@9c8e7edf9b29589160a7a747c540f888",
   "c:butter@42607be31efd3482d2794272b3de7881",
   "c:cooking-fat@50673d8e36dc328db4904b3874815fda",
   "c:cooking-liquid@c06f68a54ebc695714705d6200fcaed4",
@@ -85,17 +100,21 @@ const SEED_IDS = [
   "c:onion@d710c11b075800140473d2ebe3b23b9b",
   "c:pasta@9b20a54f7e9b8e3070b2664b4f0f69cf",
   "c:plant-milk@9e0879f91c1c8f1cf546dce23bb427f1",
+  "c:pork-sausage@6270133d8abad4879c72adfd05b954a4",
   "c:salad@7f0499e762cd4a13b1d08c6f2e7fd12c",
   "c:salt@41a8e08093d0fab4eecd21f4f314e473",
   "c:starch@18bea0c9c78850114a3ae56041411fb2",
   "c:vinegar@c9e6021ebd08a94c009f273263fce9a3",
   "g:sunday-dinner@1fe1a24168509dec479611c09816e7dd",
+  "i:bisquick@0573c59bb95238d3106fa0c08b014396",
   "i:butter-salted@7a24401984e4dc75ecd3b541efdee98e",
   "i:butter-unsalted@5ab64e3705e3ca528757d9e900fa434b",
-  "i:cheddar-block@c14a8dc1ef9ec999ef638c65000ef1c0",
+  "i:cheddar-block@c8addb79c87839120d5cf388dd677cf3",
+  "i:cheddar-extra-sharp-block@d081d2c16c23f02d8695a3d6329d2b3c",
   "i:cheddar-shredded@d7424a96b180540c6ca80a726679537f",
   "i:elbows@e2fa38183760ee4e06e211e209d033b1",
   "i:flour-ap@87e689abb2c65d96795afee3eea51561",
+  "i:jimmy-dean-hot@5708befc63a50e0ac49a6b0ae4c10021",
   "i:kerrygold-unsalted@2325e5ecc11d02792f26b1bdaf544f3c",
   "i:milk-whole@096d639760dac6761faecebde9575b6d",
   "i:mixed-greens@ed23e717f5b6b39393f6b7c2e2672fce",
@@ -113,6 +132,7 @@ const SEED_IDS = [
   "p:bechamel-olive-oil@dc0fe0b8b2791c301b4563fc255b315b",
   "p:green-salad@0da578dbad41dd300c3b6c7b21421693",
   "p:mac-and-cheese-nana@ddcc016aa800b14b434aded0f11d64f4",
+  "p:uncle-marks-sausage-balls@25fcc2456697c3dacc534802d8c7d023",
 ];
 function seedIds(events) {
   call({ op: "load", events });
@@ -127,6 +147,7 @@ function idDrift(events) {
 }
 const seedEvents = JSON.parse(seed);
 const drift = idDrift(seedEvents);
+for (const id of SUPERSEDED_IDS) if (!call({ op: "get", rev: id.split("@")[1] }).ok) drift.push("missing " + id);
 if (drift.length) throw new Error("ENG-8: content ids in the seed log changed:\n  " + drift.join("\n  "));
 // The check must be able to fail: a seed where one step sets `why` is a different revision, and idDrift has to say so.
 const broken = JSON.parse(seed);

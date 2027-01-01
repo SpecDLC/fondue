@@ -22,6 +22,12 @@ python3 - "$WASM" <<'EOF'
 import base64, pathlib, sys
 wasm = pathlib.Path(sys.argv[1]).read_bytes()
 tpl = pathlib.Path("web/index.template.html").read_text(encoding="utf-8")
+# One source for the page and Storybook: the two style files are inlined at their markers, in order.
+for mark, path in (("/* __TOKENS_CSS__ */\n", "web/styles/tokens.css"), ("/* __COMPONENTS_CSS__ */\n", "web/styles/components.css")):
+    assert tpl.count(mark) == 1, "the template needs exactly one " + mark.strip()
+    css = pathlib.Path(path).read_text(encoding="utf-8")
+    assert "</style" not in css.lower(), path + " must not close the style element"
+    tpl = tpl.replace(mark, css)
 out = tpl.replace("__WASM_B64__", base64.b64encode(wasm).decode())
 # The page must declare UTF-8 itself (within the first 1024 bytes), or browsers fall back to windows-1252.
 head = out.encode("utf-8")[:1024].decode("utf-8", "ignore").lower()

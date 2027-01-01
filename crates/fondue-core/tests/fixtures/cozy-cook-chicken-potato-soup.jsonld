@@ -1,0 +1,112 @@
+{
+  "@context": "https://schema.org",
+  "@type": "Recipe",
+  "@id": "https://thecozycook.com/chicken-potato-soup/#recipe",
+  "url": "https://thecozycook.com/chicken-potato-soup/",
+  "name": "Chicken Potato Soup",
+  "description": "This Chicken Potato Soup recipe has a creamy and flavorful broth with bacon, tender potatoes, juicy chicken, and the best seasonings.",
+  "author": {
+    "@id": "https://thecozycook.com/#/schema/person/8b5fb26049c4d951dbb7c5a6acb5319e"
+  },
+  "datePublished": "2022-09-07T08:00:16+00:00",
+  "recipeYield": [
+    "11",
+    "11 cups"
+  ],
+  "prepTime": "PT10M",
+  "cookTime": "PT45M",
+  "totalTime": "PT55M",
+  "recipeCategory": [
+    "Soup"
+  ],
+  "recipeCuisine": [
+    "American"
+  ],
+  "keywords": "Bacon, Best, Chicken Potato Soup, Creamy, Easy",
+  "recipeIngredient": [
+    "6 strips thick cut bacon (plus 2 tbsp. bacon drippings)",
+    "1 lb. boneless skinless chicken breast (or thighs)",
+    "Salt/Pepper",
+    "1-2 teaspoons olive oil",
+    "2 tablespoons butter (not needed if bacon drippings are used)",
+    "1 small yellow onion (diced)",
+    "¾ cup carrots (diced)",
+    "2 ribs celery (diced)",
+    "3 cloves garlic (minced)",
+    "1 teaspoon hot sauce",
+    "1 teaspoon Worcestershire sauce",
+    "1/4 cup flour",
+    "5 cups chicken broth",
+    "1 cup half and half",
+    "1 ½ lbs. yukon gold potatoes (or red potatoes)",
+    "1 ½ cups cheddar cheese (shredded)",
+    "Green onions (to garnish)",
+    "1 teaspoon dried parsley",
+    "½ teaspoon EACH: dried rosemary, oregano, mustard powder",
+    "¼ teaspoon pepper",
+    "1 pinch red pepper flakes"
+  ],
+  "recipeInstructions": [
+    {
+      "@type": "HowToStep",
+      "text": "Note: This soup can be made without bacon if needed, but it really adds a lot of great flavor to the broth. 2 tablespoons of butter can be used instead of bacon drippings if needed.",
+      "name": "Note: This soup can be made without bacon if needed, but it really adds a lot of great flavor to the broth. 2 tablespoons of butter can be used instead of bacon drippings if needed.",
+      "url": "https://thecozycook.com/chicken-potato-soup/#wprm-recipe-46931-step-0-0"
+    },
+    {
+      "@type": "HowToStep",
+      "text": "Cook the Bacon: Cook the bacon in a 4.5-quart soup pot slowly over low heat. (I cut my bacon in half, it’s easier to fit it in the pan and have it cook evenly.) While the bacon cooks, measure out remaining ingredients. Once cooked, set aside on a paper towel lined plate. Chop once cooled and reserve 2 tablespoons of bacon drippings.",
+      "name": "Cook the Bacon: Cook the bacon in a 4.5-quart soup pot slowly over low heat. (I cut my bacon in half, it’s easier to fit it in the pan and have it cook evenly.) While the bacon cooks, measure out remaining ingredients. Once cooked, set aside on a paper towel lined plate. Chop once cooled and reserve 2 tablespoons of bacon drippings.",
+      "url": "https://thecozycook.com/chicken-potato-soup/#wprm-recipe-46931-step-0-1"
+    },
+    {
+      "@type": "HowToStep",
+      "text": "Wipe any dark spots from the pot but leave as much bacon remnants as you can, as that will add flavor to the soup.",
+      "name": "Wipe any dark spots from the pot but leave as much bacon remnants as you can, as that will add flavor to the soup.",
+      "url": "https://thecozycook.com/chicken-potato-soup/#wprm-recipe-46931-step-0-2"
+    },
+    {
+      "@type": "HowToStep",
+      "text": "Sear the Chicken: Season each side of the chicken with salt/pepper. Heat olive oil over medium-high heat and sear the chicken on each side until a golden crust develops, about 3 minutes per side. It’s okay if the middle is uncooked, it will finish cooking in the soup. Set aside and let it rest for 10 minutes, then cut into bite-sized pieces.",
+      "name": "Sear the Chicken: Season each side of the chicken with salt/pepper. Heat olive oil over medium-high heat and sear the chicken on each side until a golden crust develops, about 3 minutes per side. It’s okay if the middle is uncooked, it will finish cooking in the soup. Set aside and let it rest for 10 minutes, then cut into bite-sized pieces.",
+      "url": "https://thecozycook.com/chicken-potato-soup/#wprm-recipe-46931-step-0-3"
+    },
+    {
+      "@type": "HowToStep",
+      "text": "Make the Soup: Add the bacon drippings back to the pot over medium heat. Use a silicone spatula to “clean” the bottom and sides of the pot, this will add flavor to the soup. Add the onions, carrots, and celery and toss to coat. Soften for 5 minutes.",
+      "name": "Make the Soup: Add the bacon drippings back to the pot over medium heat. Use a silicone spatula to “clean” the bottom and sides of the pot, this will add flavor to the soup. Add the onions, carrots, and celery and toss to coat. Soften for 5 minutes.",
+      "url": "https://thecozycook.com/chicken-potato-soup/#wprm-recipe-46931-step-0-4"
+    },
+    {
+      "@type": "HowToStep",
+      "text": "Add the garlic, hot sauce, Worcestershire sauce, and seasonings. Stir to combine.",
+      "name": "Add the garlic, hot sauce, Worcestershire sauce, and seasonings. Stir to combine.",
+      "url": "https://thecozycook.com/chicken-potato-soup/#wprm-recipe-46931-step-0-5"
+    },
+    {
+      "@type": "HowToStep",
+      "text": "Stir in the flour and cook for 2 minutes, until the raw flour smell is gone.",
+      "name": "Stir in the flour and cook for 2 minutes, until the raw flour smell is gone.",
+      "url": "https://thecozycook.com/chicken-potato-soup/#wprm-recipe-46931-step-0-6"
+    },
+    {
+      "@type": "HowToStep",
+      "text": "Add the chicken broth in small splashes, stirring continuously, and wiping the pan “clean” again as you do so. Add the half and half in the same manner.",
+      "name": "Add the chicken broth in small splashes, stirring continuously, and wiping the pan “clean” again as you do so. Add the half and half in the same manner.",
+      "url": "https://thecozycook.com/chicken-potato-soup/#wprm-recipe-46931-step-0-7"
+    },
+    {
+      "@type": "HowToStep",
+      "text": "Peel the potatoes and cut into bite-sized cubes. Add them to the soup. Bring to a boil, then reduce to a simmer. Add the chicken back along with any juice from the plate and simmer over medium heat, partially covered, until the potatoes are fork tender, about 20 minutes.",
+      "name": "Peel the potatoes and cut into bite-sized cubes. Add them to the soup. Bring to a boil, then reduce to a simmer. Add the chicken back along with any juice from the plate and simmer over medium heat, partially covered, until the potatoes are fork tender, about 20 minutes.",
+      "url": "https://thecozycook.com/chicken-potato-soup/#wprm-recipe-46931-step-0-8"
+    },
+    {
+      "@type": "HowToStep",
+      "text": "Reduce heat to low and sprinkle in the cheese, if adding. Stir in half of the chopped bacon and save the other half for the top of the serving bowls. Garnish with green onions and serve.",
+      "name": "Reduce heat to low and sprinkle in the cheese, if adding. Stir in half of the chopped bacon and save the other half for the top of the serving bowls. Garnish with green onions and serve.",
+      "url": "https://thecozycook.com/chicken-potato-soup/#wprm-recipe-46931-step-0-9"
+    }
+  ],
+  "mainEntityOfPage": "https://thecozycook.com/chicken-potato-soup/"
+}

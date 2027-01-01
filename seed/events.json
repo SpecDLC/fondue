@@ -479,6 +479,107 @@
  },
  {
   "type": "commit",
+  "node": "c:pork-sausage",
+  "author": "curated-core",
+  "msg": "",
+  "body": {
+   "kind": "concept",
+   "name": "Pork sausage",
+   "note": ""
+  }
+ },
+ {
+  "type": "commit",
+  "node": "c:block-cheddar",
+  "author": "curated-core",
+  "msg": "",
+  "body": {
+   "kind": "concept",
+   "name": "Block cheddar",
+   "note": "",
+   "extends": "c:melting-cheese"
+  }
+ },
+ {
+  "type": "commit",
+  "node": "c:baking-mix",
+  "author": "curated-core",
+  "msg": "",
+  "body": {
+   "kind": "concept",
+   "name": "Baking mix",
+   "note": ""
+  }
+ },
+ {
+  "type": "commit",
+  "node": "i:jimmy-dean-hot",
+  "author": "curated-core",
+  "msg": "",
+  "body": {
+   "kind": "item",
+   "name": "Hot pork sausage, Jimmy Dean",
+   "implements": [
+    "c:pork-sausage"
+   ],
+   "facts": {},
+   "brand": "Jimmy Dean"
+  }
+ },
+ {
+  "type": "commit",
+  "node": "i:cheddar-extra-sharp-block",
+  "author": "curated-core",
+  "msg": "",
+  "body": {
+   "kind": "item",
+   "name": "Extra-sharp cheddar, block",
+   "implements": [
+    "c:block-cheddar"
+   ],
+   "facts": {
+    "anti_caking": false,
+    "self_emulsifying": false,
+    "package": "8 oz block"
+   }
+  }
+ },
+ {
+  "type": "commit",
+  "node": "i:bisquick",
+  "author": "curated-core",
+  "msg": "",
+  "body": {
+   "kind": "item",
+   "name": "Bisquick baking mix",
+   "implements": [
+    "c:baking-mix"
+   ],
+   "facts": {},
+   "brand": "Bisquick"
+  }
+ },
+ {
+  "type": "commit",
+  "node": "i:cheddar-block",
+  "author": "curated-core",
+  "msg": "Block cheddar, sold in 8 oz",
+  "body": {
+   "kind": "item",
+   "name": "Sharp cheddar, block",
+   "implements": [
+    "c:block-cheddar"
+   ],
+   "facts": {
+    "anti_caking": false,
+    "self_emulsifying": false,
+    "package": "8 oz block"
+   }
+  },
+  "parent": "^"
+ },
+ {
+  "type": "commit",
   "node": "p:bechamel-classic",
   "author": "curated-core",
   "msg": "Classic béchamel, medium",
@@ -1442,6 +1543,120 @@
  },
  {
   "type": "commit",
+  "node": "p:uncle-marks-sausage-balls",
+  "author": "patrick",
+  "msg": "",
+  "body": {
+   "kind": "preparation",
+   "name": "Uncle Mark's Sausage Balls",
+   "yields": "48 sausage balls",
+   "slots": [
+    {
+     "id": "sausage",
+     "role": "hot pork sausage",
+     "concept": "c:pork-sausage",
+     "qty": "1 lb",
+     "bind": {
+      "node": "i:jimmy-dean-hot"
+     }
+    },
+    {
+     "id": "extra-sharp",
+     "role": "extra-sharp cheddar, hand-grated",
+     "concept": "c:block-cheddar",
+     "qty": "8 oz",
+     "bind": {
+      "node": "i:cheddar-extra-sharp-block"
+     }
+    },
+    {
+     "id": "sharp",
+     "role": "sharp cheddar, hand-grated",
+     "concept": "c:block-cheddar",
+     "qty": "4 oz",
+     "bind": {
+      "node": "i:cheddar-block"
+     }
+    },
+    {
+     "id": "mix",
+     "role": "baking mix",
+     "concept": "c:baking-mix",
+     "qty": "1¾ cups",
+     "bind": {
+      "node": "i:bisquick"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "verb": "MIX",
+     "text": "Heat the oven to 350°F. Grate both cheeses by hand, never pre-shredded, then mix everything by hand.",
+     "mins": 5,
+     "uses": [
+      "sausage",
+      "extra-sharp",
+      "sharp",
+      "mix"
+     ],
+     "attend": true,
+     "cue": "about 5 minutes of mixing, evenly combined"
+    },
+    {
+     "verb": "ROLL",
+     "text": "Balls smaller than ping-pong balls, one in each cup of a 48-cup mini muffin pan.",
+     "mins": 0,
+     "uses": [
+      "sausage"
+     ],
+     "attend": true,
+     "cue": "",
+     "estimate": {
+      "low": 8,
+      "high": 15
+     }
+    },
+    {
+     "verb": "BAKE",
+     "text": "350°F for 12 to 13 minutes.",
+     "mins": 13,
+     "uses": [],
+     "attend": false,
+     "cue": ""
+    },
+    {
+     "verb": "FLIP",
+     "text": "Turn each one over with a fork.",
+     "mins": 0,
+     "uses": [],
+     "attend": true,
+     "cue": "",
+     "estimate": {
+      "low": 2,
+      "high": 2
+     }
+    },
+    {
+     "verb": "BAKE",
+     "text": "About 5 minutes more, 18 in all.",
+     "mins": 5,
+     "uses": [],
+     "attend": false,
+     "cue": "the pork reads 160°F in the middle"
+    },
+    {
+     "verb": "REST",
+     "text": "Leave them 5 minutes before serving.",
+     "mins": 5,
+     "uses": [],
+     "attend": false,
+     "cue": ""
+    }
+   ]
+  }
+ },
+ {
+  "type": "commit",
   "node": "g:sunday-dinner",
   "author": "patrick",
   "msg": "",
@@ -1698,6 +1913,13 @@
   "rev": "^",
   "rating": 5,
   "note": ""
+ },
+ {
+  "type": "label",
+  "node": "p:uncle-marks-sausage-balls",
+  "rev": "^",
+  "by": "patrick",
+  "label": "source: Jessica O'Donohue, “BEST SAUSAGE BALLS RECIPE EVER” https://youtu.be/gGaX8IHLVyk"
  },
  {
   "type": "profile",
