@@ -212,12 +212,12 @@ fn shop(lines: &[Value]) -> Value {
 fn on_list(e: &mut Engine) -> Value {
     ok(e, json!({"op": "shop", "cook": "patrick"}))
 }
-/// Change the list and record the edit, the way the page does. Returns the edit's seq.
-fn change(e: &mut Engine, lines: &[Value]) -> u64 {
+/// Change the list and record the edit, the way the page does. Returns the edit's id.
+fn change(e: &mut Engine, lines: &[Value]) -> Value {
     let prev = on_list(e);
     ok(e, json!({"op": "append", "event": shop(lines)}));
     let undo = json!([{"type": "shop", "cook": "patrick", "list": prev}]);
-    ok(e, json!({"op": "append", "event": {"type": "edit", "by": "patrick", "text": "Changed the grocery list", "undo": undo}}))["seq"].as_u64().unwrap()
+    ok(e, json!({"op": "append", "event": {"type": "edit", "by": "patrick", "text": "Changed the grocery list", "undo": undo}}))["id"].clone()
 }
 
 #[test]

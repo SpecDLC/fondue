@@ -12,6 +12,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Names one event, on every device that holds it. The device that makes an
+/// event picks a random one; an event that arrives without one (the seed, a log
+/// saved before events had ids) gets one derived from its content, the same
+/// everywhere. Undo, Retract and scan decisions point at these, never at a
+/// position, so logs from two phones can be merged in any arrival order.
+pub type EventId = String;
+
 /// Bump when the hashed shape of a revision changes. Part of every content id.
 pub const SCHEMA: &str = "fondue/1";
 
@@ -83,9 +90,9 @@ pub enum Event {
         #[serde(default)]
         note: String,
     },
-    /// Take back a `CookLog` or a `TimeLog` by its position in the log. The log
-    /// itself is never edited: this event removes the record from the projection.
-    Retract { seq: usize, by: String },
+    /// Take back a `CookLog` or a `TimeLog` by its event id. The log itself is
+    /// never edited: this event removes the record from the projection.
+    Retract { retracts: EventId, by: String },
     /// Names one edit, made by hand or by an agent, and the events that put it
     /// back. Appended right after the edit's own events. `after` is filled in by
     /// the engine: the value each undo event's field held once the edit was made,
@@ -98,10 +105,21 @@ pub enum Event {
         #[serde(default)]
         after: Vec<Value>,
     },
-    /// Reverse the edit recorded at `undoes` by applying its undo events. One
+    /// Reverse the edit recorded by the event `undoes` by applying its undo events. One
     /// labeled event; the log only grows. Refused if that edit was already
     /// undone, or if any field it set has changed since.
-    Undo { undoes: usize, by: String },
+    Undo { undoes: EventId, by: String },
+}
+
+/// Equality that reads 2 and 2.0 as one number: a saved log passes through
+/// JavaScript, which writes both as 2.
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_value(x, y)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same_value(v, w))),
+        _ => a == b,
+    }
 }
 
 fn field_name(ev: &Event) -> &'static str {
@@ -179,6 +197,7 @@ pub enum PrefOp {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CookLogRec {
+    pub id: EventId,
     pub cook: String,
     pub node: NodeId,
     pub rev: RevId,
@@ -189,6 +208,7 @@ pub struct CookLogRec {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct TimeRec {
+    pub id: EventId,
     pub cook: String,
     pub node: NodeId,
     pub rev: RevId,
@@ -211,6 +231,10 @@ pub struct LabelRec {
 pub struct State {
     /// The log as stored: aliases already resolved to concrete ids.
     pub log: Vec<Event>,
+    /// `ids[i]` names `log[i]`.
+    pub ids: Vec<EventId>,
+    #[serde(skip)]
+    positions: BTreeMap<EventId, usize>,
     pub revs: BTreeMap<RevId, Revision>,
     /// Revisions per node, in log order.
     pub node_revs: BTreeMap<NodeId, Vec<RevId>>,
@@ -226,8 +250,8 @@ pub struct State {
     pub sessions: BTreeMap<String, Session>,
     /// Each cook's grocery list.
     pub shops: BTreeMap<String, Vec<ShopLine>>,
-    /// Seqs of `Edit` records that have been undone.
-    pub undone: BTreeSet<usize>,
+    /// Ids of `Edit` records that have been undone.
+    pub undone: BTreeSet<EventId>,
 }
 
 // ---------- content ids ----------
@@ -322,6 +346,95 @@ pub fn content_id(node: &str, parent: &Option<RevId>, author: &str, msg: &str, b
     format!("{:016x}{:016x}", fnv1a(c.as_bytes(), 0xcbf29ce484222325), fnv1a(c.as_bytes(), 0x84222325cbf29ce4))
 }
 
+/// One event of a saved log with its id.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Logged {
+    pub id: EventId,
+    pub event: Event,
+}
+
+fn derived_id(ev: &Event) -> EventId {
+    format!("h{}", digest(&serde_json::to_value(ev).unwrap_or(Value::Null)))
+}
+
+fn numbered(base: &str, n: usize) -> EventId {
+    if n == 1 { base.to_string() } else { format!("{base}-{n}") }
+}
+
+pub fn check_id(id: &str) -> Result<(), String> {
+    if (8..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        Ok(())
+    } else {
+        Err(format!("id: {:?} must be 8 to 64 letters, digits, - or _", id))
+    }
+}
+
+pub fn with_id(ev: &Event, id: &str) -> Value {
+    let mut v = serde_json::to_value(ev).unwrap_or(Value::Null);
+    if let Value::Object(m) = &mut v {
+        m.insert("id".into(), Value::String(id.into()));
+    }
+    v
+}
+
+/// Point a reference saved as a log position at the id of the event that was there.
+fn by_position(v: &mut Value, ids: &[EventId]) {
+    let Some(m) = v.as_object_mut() else { return };
+    match m.get("type").and_then(Value::as_str) {
+        Some("undo") => {
+            if let Some(n) = m.get("undoes").and_then(Value::as_u64) {
+                m.insert("undoes".into(), Value::String(position_ref(ids, n)));
+            }
+        }
+        Some("retract") => {
+            if let Some(n) = m.remove("seq").and_then(|x| x.as_u64()) {
+                m.insert("retracts".into(), Value::String(position_ref(ids, n)));
+            }
+        }
+        Some("edit") => {
+            if let Some(undo) = m.get_mut("undo").and_then(Value::as_array_mut) {
+                for u in undo {
+                    by_position(u, ids);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn position_ref(ids: &[EventId], n: u64) -> EventId {
+    usize::try_from(n).ok().and_then(|n| ids.get(n).cloned()).unwrap_or_else(|| format!("no-event-{n}"))
+}
+
+/// Read a saved log: each event's id (given, or derived from its content), with
+/// old position references turned into ids. A repeated id is dropped.
+pub fn read_log(values: Vec<Value>) -> Result<Vec<Logged>, String> {
+    let mut ids: Vec<EventId> = vec![];
+    let mut seen: BTreeSet<EventId> = BTreeSet::new();
+    let mut out = vec![];
+    for (i, mut v) in values.into_iter().enumerate() {
+        let given = match v.as_object_mut().and_then(|m| m.remove("id")) {
+            Some(Value::String(id)) => {
+                check_id(&id).map_err(|e| format!("event {i}: {e}"))?;
+                Some(id)
+            }
+            Some(_) => return Err(format!("event {i}: id: must be a string")),
+            None => None,
+        };
+        by_position(&mut v, &ids);
+        let event: Event = serde_json::from_value(v).map_err(|e| format!("event {i}: {e}"))?;
+        let id = given.unwrap_or_else(|| {
+            let base = derived_id(&event);
+            (1..).map(|n| numbered(&base, n)).find(|id| !seen.contains(id)).unwrap_or(base)
+        });
+        ids.push(id.clone());
+        if seen.insert(id.clone()) {
+            out.push(Logged { id, event });
+        }
+    }
+    Ok(out)
+}
+
 impl State {
     pub fn from_events(events: Vec<Event>) -> Result<State, String> {
         let mut s = State::default();
@@ -329,6 +442,20 @@ impl State {
             s.apply(e).map_err(|err| format!("event {}: {}", i, err))?;
         }
         Ok(s)
+    }
+
+    /// Replay a log read by `read_log`. Refuses the whole log if any event is refused.
+    pub fn from_log(log: Vec<Logged>) -> Result<State, String> {
+        let mut s = State::default();
+        for (i, l) in log.into_iter().enumerate() {
+            s.apply_as(l.event, Some(l.id)).map_err(|err| format!("event {}: {}", i, err))?;
+        }
+        Ok(s)
+    }
+
+    /// The log as it is saved and sent: each event with its id.
+    pub fn events(&self) -> Vec<Value> {
+        self.log.iter().zip(&self.ids).map(|(e, id)| with_id(e, id)).collect()
     }
 
     pub fn tip(&self, node: &str) -> Option<&RevId> {
@@ -389,36 +516,73 @@ impl State {
         Ok(b)
     }
 
-    /// Apply one event. On error nothing changes. Returns a short description.
+    /// Where the event `id` sits in the log.
+    pub fn position(&self, id: &str) -> Option<usize> {
+        self.positions.get(id).copied()
+    }
+
+    /// An id for an event that has none: from its content, numbered when the
+    /// same content appears again.
+    fn free_id(&self, ev: &Event) -> EventId {
+        let base = derived_id(ev);
+        (1..).map(|n| numbered(&base, n)).find(|id| !self.positions.contains_key(id)).unwrap_or(base)
+    }
+
+    fn push(&mut self, id: EventId, ev: Event) {
+        self.positions.insert(id.clone(), self.log.len());
+        self.ids.push(id);
+        self.log.push(ev);
+    }
+
+    /// Apply one event with an id derived from it. On error nothing changes.
+    /// Returns a short description.
     pub fn apply(&mut self, ev: Event) -> Result<String, String> {
+        self.apply_as(ev, None)
+    }
+
+    /// Apply one event under `id`. An id already in the log changes nothing, so
+    /// the same event can arrive any number of times.
+    pub fn apply_as(&mut self, ev: Event, id: Option<EventId>) -> Result<String, String> {
+        if let Some(id) = &id {
+            check_id(id)?;
+            if self.positions.contains_key(id) {
+                return Ok(format!("{} is already applied", id));
+            }
+        }
+        let id = id.unwrap_or_else(|| self.free_id(&ev));
         let seq = self.log.len();
         match ev {
-            Event::Edit { by, text, undo, .. } => {
+            Event::Edit { by, text, undo, after } => {
                 if text.trim().is_empty() {
                     return Err("edit: text is missing".into());
                 }
                 if undo.iter().any(|u| matches!(u, Event::Edit { .. } | Event::Undo { .. })) {
                     return Err("edit: undo events cannot be edits or undos".into());
                 }
-                let after = undo.iter().map(|u| self.probe(u)).collect();
+                // `after` is what the fields held on the device that made the edit. A
+                // merge keeps it; an edit made here records it now.
+                let after = if after.len() == undo.len() { after } else { undo.iter().map(|u| self.probe(u)).collect() };
                 let out = format!("edit by {}: {}", by, text);
-                self.log.push(Event::Edit { by, text, undo, after });
-                return Ok(out);
+                self.push(id, Event::Edit { by, text, undo, after });
+                Ok(out)
             }
             Event::Undo { undoes, by } => {
-                let (text, undo) = self.check_undo(undoes)?;
+                let (text, undo) = self.check_undo(&undoes)?;
                 // Apply the undo events on a scratch copy; keep the projection, not their log entries.
                 let mut next = self.clone();
                 for u in undo {
                     next.apply(u).map_err(|e| format!("This can't be undone: {}. Nothing was changed.", e))?;
                 }
                 next.log.truncate(seq);
-                next.undone.insert(undoes);
+                next.ids.truncate(seq);
+                next.positions.retain(|_, at| *at < seq);
+                next.undone.insert(undoes.clone());
                 *self = next;
-                self.log.push(Event::Undo { undoes, by });
-                return Ok(format!("undo #{}: {}", undoes, text));
+                let out = format!("undo: {}", text);
+                self.push(id, Event::Undo { undoes, by });
+                Ok(out)
             }
-            ev => self.apply_plain(ev, seq),
+            ev => self.apply_plain(ev, id, seq),
         }
     }
 
@@ -440,32 +604,32 @@ impl State {
             Event::Session { cook, .. } => json!(self.sessions.get(cook).cloned().unwrap_or_default()),
             Event::Shop { cook, .. } => json!(self.shops.get(cook).cloned().unwrap_or_default()),
             Event::Head { scope, node, .. } => json!(self.heads.get(scope).and_then(|m| m.get(node))),
-            Event::Retract { seq, .. } => json!(self.logs.iter().any(|l| l.seq == *seq) || self.times.iter().any(|t| t.seq == *seq)),
+            Event::Retract { retracts, .. } => json!(self.logs.iter().any(|l| l.id == *retracts) || self.times.iter().any(|t| t.id == *retracts)),
             _ => Value::Null,
         }
     }
 
-    /// Why the edit at `seq` can't be undone now, in plain words, or its text and undo events.
-    pub fn check_undo(&self, seq: usize) -> Result<(String, Vec<Event>), String> {
-        let (text, undo, after) = match self.log.get(seq) {
+    /// Why the edit `id` can't be undone now, in plain words, or its text and undo events.
+    pub fn check_undo(&self, id: &str) -> Result<(String, Vec<Event>), String> {
+        let (text, undo, after) = match self.position(id).map(|at| &self.log[at]) {
             Some(Event::Edit { text, undo, after, .. }) => (text, undo, after),
-            _ => return Err(format!("#{} is not an edit that can be undone", seq)),
+            _ => return Err(format!("{} is not an edit that can be undone", id)),
         };
         if undo.is_empty() {
             return Err(format!("\"{}\" can't be undone.", text));
         }
-        if self.undone.contains(&seq) {
+        if self.undone.contains(id) {
             return Err(format!("\"{}\" was already undone.", text));
         }
         for (u, a) in undo.iter().zip(after.iter()) {
-            if &self.probe(u) != a {
+            if !same_value(&self.probe(u), a) {
                 return Err(format!("\"{}\" can't be undone: {} has changed since. Nothing was changed.", text, field_name(u)));
             }
         }
         Ok((text.clone(), undo.clone()))
     }
 
-    fn apply_plain(&mut self, ev: Event, seq: usize) -> Result<String, String> {
+    fn apply_plain(&mut self, ev: Event, id: EventId, seq: usize) -> Result<String, String> {
         // Resolve aliases first; `stored` is what goes in the log.
         let stored = match ev {
             Event::Commit { node, parent, author, msg, body, forked_from } => {
@@ -604,7 +768,7 @@ impl State {
                 if !(1..=5).contains(rating) {
                     return Err("rating must be 1–5".into());
                 }
-                self.logs.push(CookLogRec { cook: cook.clone(), node: node.clone(), rev: rev.clone(), rating: *rating, note: note.clone(), seq });
+                self.logs.push(CookLogRec { id: id.clone(), cook: cook.clone(), node: node.clone(), rev: rev.clone(), rating: *rating, note: note.clone(), seq });
                 format!("cook_log {} rated {}@{} {}", cook, node, short(rev), rating)
             }
             Event::TimeLog { cook, node, rev, step, mins, note } => {
@@ -620,7 +784,7 @@ impl State {
                 if !known {
                     return Err(format!("step: {} has no step that says {:?}", node, step));
                 }
-                self.times.push(TimeRec { cook: cook.clone(), node: node.clone(), rev: rev.clone(), step: step.clone(), mins: *mins, note: note.clone(), seq });
+                self.times.push(TimeRec { id: id.clone(), cook: cook.clone(), node: node.clone(), rev: rev.clone(), step: step.clone(), mins: *mins, note: note.clone(), seq });
                 format!("time_log {} {}@{} {} min", cook, node, short(rev), mins)
             }
             Event::Label { node, rev, label, by } => {
@@ -639,21 +803,21 @@ impl State {
                 self.shops.insert(cook.clone(), list.clone());
                 format!("shop {}", cook)
             }
-            Event::Retract { seq, .. } => {
-                if !matches!(self.log.get(*seq), Some(Event::CookLog { .. } | Event::TimeLog { .. })) {
-                    return Err(format!("#{} is not a cook_log or a time_log", seq));
+            Event::Retract { retracts, .. } => {
+                if !matches!(self.position(retracts).map(|at| &self.log[at]), Some(Event::CookLog { .. } | Event::TimeLog { .. })) {
+                    return Err(format!("{} is not a cook_log or a time_log", retracts));
                 }
                 let before = self.logs.len() + self.times.len();
-                self.logs.retain(|l| l.seq != *seq);
-                self.times.retain(|t| t.seq != *seq);
+                self.logs.retain(|l| l.id != *retracts);
+                self.times.retain(|t| t.id != *retracts);
                 if self.logs.len() + self.times.len() == before {
-                    return Err(format!("record #{} was already taken back", seq));
+                    return Err(format!("record {} was already taken back", retracts));
                 }
-                format!("retract #{}", seq)
+                format!("retract {}", retracts)
             }
             Event::Edit { .. } | Event::Undo { .. } => unreachable!("handled in apply"),
         };
-        self.log.push(stored);
+        self.push(id, stored);
         Ok(out)
     }
 

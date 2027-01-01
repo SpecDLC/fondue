@@ -9,4 +9,21 @@ description = "Fondue core exposed to the browser through a JSON-in, JSON-out C 
 crate-type = ["cdylib"]
 
 [dependencies]
-fondue-core = { path = "../fondue-core" }
+fondue-core = { path = "../fondue-core", default-features = false }
+
+# The same switches as fondue-core's, so a build can leave a feature out:
+# cargo build -p fondue-wasm --no-default-features --features recipes,shopping_list
+[features]
+default = ["recipes", "cook", "shopping_list", "trip", "scanner", "price_entry", "history", "receipts", "catch_up"]
+recipes = ["fondue-core/recipes"]
+cook = ["fondue-core/cook"]
+shopping_list = ["fondue-core/shopping_list"]
+trip = ["fondue-core/trip"]
+scanner = ["fondue-core/scanner"]
+price_entry = ["fondue-core/price_entry"]
+history = ["fondue-core/history"]
+receipts = ["fondue-core/receipts"]
+catch_up = ["fondue-core/catch_up"]
+meal_planning = ["fondue-core/meal_planning"]
+pantry = ["fondue-core/pantry"]
+prices = ["fondue-core/prices"]

@@ -19,7 +19,7 @@ WASM=target/wasm32-unknown-unknown/release/fondue_wasm.wasm
 node web/smoke.mjs
 mkdir -p dist
 python3 - "$WASM" <<'EOF'
-import base64, pathlib, sys
+import base64, pathlib, re, sys
 wasm = pathlib.Path(sys.argv[1]).read_bytes()
 tpl = pathlib.Path("web/index.template.html").read_text(encoding="utf-8")
 # One source for the page and Storybook: the two style files are inlined at their markers, in order.
@@ -28,7 +28,19 @@ for mark, path in (("/* __TOKENS_CSS__ */\n", "web/styles/tokens.css"), ("/* __C
     css = pathlib.Path(path).read_text(encoding="utf-8")
     assert "</style" not in css.lower(), path + " must not close the style element"
     tpl = tpl.replace(mark, css)
-out = tpl.replace("__WASM_B64__", base64.b64encode(wasm).decode())
+# The household app (web/app, web/sync) goes in when this checkout carries it; without it the page keeps to itself.
+app = pathlib.Path("web/app")
+style, script = "", ""
+if app.is_dir():
+    style = (app / "app.css").read_text(encoding="utf-8")
+    outbox = re.sub(r"^export ", "", pathlib.Path("web/sync/outbox.js").read_text(encoding="utf-8"), flags=re.M)
+    script = "const Outbox = (() => {\n" + outbox + "\nreturn { createOutbox, memoryStore };\n})();\n"
+    script += "".join((app / name).read_text(encoding="utf-8") for name in ("household.js", "scan.js", "trip.js", "history.js"))
+    assert "</script" not in script.lower(), "the app code must not close the script element"
+for mark, text in (("/* __APP_CSS__ */\n", style), ("/* __APP_JS__ */\n", script), ("__WASM_B64__", base64.b64encode(wasm).decode())):
+    assert tpl.count(mark) == 1, "the template needs exactly one " + mark.strip()
+    tpl = tpl.replace(mark, text)
+out = tpl
 # The page must declare UTF-8 itself (within the first 1024 bytes), or browsers fall back to windows-1252.
 head = out.encode("utf-8")[:1024].decode("utf-8", "ignore").lower()
 assert head.startswith("<!doctype html>"), "page must start with <!doctype html>"
@@ -36,6 +48,10 @@ assert '<meta charset="utf-8">' in head, 'page needs <meta charset="utf-8"> in i
 pathlib.Path("dist/fondue-demo.html").write_text(out, encoding="utf-8")
 print(f"dist/fondue-demo.html  ({len(out)//1024} KB, wasm {len(wasm)//1024} KB)")
 EOF
+# The installable app: index.html, manifest, service worker and barcode reader.
+if [ -d web/app ]; then
+  python3 web/build_shell.py dist/fondue-demo.html dist
+fi
 # Workers static assets: serve the page as text/html; charset=utf-8 (belt and braces with the meta tag).
 cp web/_headers dist/_headers
 # Unknown paths and /favicon.ico are static files in dist/. wrangler.jsonc serves 404.html as the 404 body.

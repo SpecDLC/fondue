@@ -11,3 +11,5 @@ This claim was recorded on 2026-10-21.
 **Forbids.** Any other analytics or third-party request; recipe, pantry, or cook data leaving the browser; the disclosure missing from the hosted page.
 
 **Done when.** The hosted page discloses Cloudflare Web Analytics (what it collects and why) and the local-build escape, and it does not say that nothing is stored on a server. A missing disclosure fails.
+
+**Signed-in household data (amended 2027-01-01, approved by Patrick).** Signed out, the claim above holds unchanged: no first-party cookies, and recipe and cooking state stays in the browser. Signed in, the household's data syncs to Fondue's private storage on Cloudflare (the household Durable Object), behind Cloudflare Access sign-in, and sign-in sets a cookie. The disclosure on More says both.

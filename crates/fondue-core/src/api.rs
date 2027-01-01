@@ -1,10 +1,13 @@
 //! A JSON-in, JSON-out command surface. The browser (through WASM) and native
 //! tests both drive the engine through `Engine::call`.
 
-use crate::grocery::grocery;
+use crate::grocery::{contribution, grocery};
+use crate::household::Envelope;
+use crate::shopping;
 use crate::model::*;
 use crate::resolve::{diff, lock, portal, Resolver};
-use crate::state::{Event, ShopLine, State};
+use crate::scan::{self, Wanted};
+use crate::state::{read_log, Event, EventId, ShopLine, State};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -12,10 +15,10 @@ use std::collections::BTreeSet;
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Cmd {
-    /// Replace the whole log and replay it.
-    Load { events: Vec<Event> },
-    /// Append one event.
-    Append { event: Event },
+    /// Replace the whole log and replay it. Each event may carry an `id`.
+    Load { events: Vec<Value> },
+    /// Append one event. With an `id` already in the log, nothing happens.
+    Append { event: Value },
     /// Resolve a node for a cook. `profile` overrides the stored profile.
     View { root: NodeId, cook: String, #[serde(default)] profile: Option<Profile> },
     /// Every implementation of a concept, as this cook sees it.
@@ -39,6 +42,16 @@ enum Cmd {
     Shop { cook: String },
     /// The ingredients for a cook's grocery list, or for `list` when given.
     Grocery { cook: String, #[serde(default)] list: Option<Vec<ShopLine>>, #[serde(default)] profile: Option<Profile> },
+    /// One spelling for a scanned or typed barcode, or why it is not one.
+    Barcode { code: String, #[serde(default)] format: Option<String> },
+    /// Fold a scan log (kept apart from the recipe log) and match each scan
+    /// against `wanted`, or else the cook's grocery list. Changes nothing.
+    Scans { events: Vec<Value>, cook: String, #[serde(default)] wanted: Option<Vec<Wanted>> },
+    /// What one recipe would put on the shared shopping list.
+    Contribution { cook: String, recipe: String, batches: f64 },
+    /// Fold the shared shopping list's log. With `code`, also say which row a
+    /// scanned barcode is, using `scans` for what the code is. Changes nothing.
+    Shopping { events: Vec<Value>, #[serde(default)] code: Option<String>, #[serde(default)] scans: Vec<Value> },
     Profile { cook: String },
     Canons {},
     /// Every recorded edit, oldest first, with whether its Undo can run now.
@@ -48,7 +61,14 @@ enum Cmd {
     /// Load `seed`, then replay what the visitor added after the first `saved_seed_len`
     /// events of `saved`: their imported and saved recipes, and their `pref`, `cook_log`,
     /// `time_log`, `session`, `shop`, `edit` and `undo` events. See `rebase`.
-    Rebase { seed: Vec<Event>, saved: Vec<Event>, #[serde(default)] saved_seed_len: Option<usize> },
+    Rebase { seed: Vec<Value>, saved: Vec<Value>, #[serde(default)] saved_seed_len: Option<usize> },
+    /// Replace the log with `seed` plus the household's recipe events, in the
+    /// household's order. Events that do not fit are skipped and named.
+    Merge { seed: Vec<Value>, events: Vec<Envelope> },
+    /// What the household's events add up to: the grocery list, the trip's
+    /// scans, receipt corrections and feature flags. With `code`, also which
+    /// row that barcode is. Changes nothing.
+    Household { cook: String, events: Vec<Envelope>, #[serde(default)] code: Option<String> },
     /// How long cooks said one recipe's steps really took.
     Times { node: NodeId },
 }
@@ -78,15 +98,25 @@ impl Engine {
         match cmd {
             Cmd::Load { events } => {
                 let n = events.len();
-                self.state = State::from_events(events)?;
+                self.state = State::from_log(read_log(events)?)?;
                 Ok(json!({ "events": n, "revisions": self.state.revs.len() }))
             }
-            Cmd::Append { event } => {
-                // Validate against a scratch copy so a rejected event leaves no trace.
-                let mut next = self.state.clone();
-                let msg = next.apply(event)?;
-                self.state = next;
-                Ok(json!({ "applied": msg, "seq": self.state.log.len() - 1 }))
+            Cmd::Append { mut event } => {
+                let id: Option<EventId> = match event.as_object_mut().and_then(|m| m.remove("id")) {
+                    Some(Value::String(id)) => Some(id),
+                    Some(_) => return Err("id: must be a string".into()),
+                    None => None,
+                };
+                let event: Event = serde_json::from_value(event).map_err(|e| format!("bad command: {}", e))?;
+                if let Some(at) = id.as_deref().and_then(|id| self.state.position(id)) {
+                    return Ok(json!({ "applied": "already applied", "seq": at, "id": id, "duplicate": true }));
+                }
+                // `apply_as` leaves the state as it was when it refuses.
+                let msg = self.state.apply_as(event, id)?;
+                let seq = self.state.log.len() - 1;
+                let id = &self.state.ids[seq];
+                // The stored form (aliases resolved) is what goes to other devices.
+                Ok(json!({ "applied": msg, "seq": seq, "id": id, "event": crate::state::with_id(&self.state.log[seq], id) }))
             }
             Cmd::View { root, cook, profile } => {
                 let p = self.profile(&cook, profile);
@@ -126,15 +156,43 @@ impl Engine {
                 let list = list.or_else(|| self.state.shops.get(&cook).cloned()).unwrap_or_default();
                 Ok(serde_json::to_value(grocery(&self.state, &p, &list)).unwrap())
             }
-            Cmd::Events {} => Ok(serde_json::to_value(&self.state.log).unwrap()),
+            Cmd::Barcode { code, format } => {
+                scanner_built()?;
+                Ok(json!(scan::barcode(&code, format.as_deref())?))
+            }
+            Cmd::Scans { events, cook, wanted } => {
+                scanner_built()?;
+                let wanted = wanted.unwrap_or_else(|| {
+                    let p = self.profile(&cook, None);
+                    let list = self.state.shops.get(&cook).cloned().unwrap_or_default();
+                    grocery(&self.state, &p, &list).items.into_iter().map(|i| Wanted { key: i.key, name: i.name }).collect()
+                });
+                Ok(serde_json::to_value(scan::project(&scan::read_log(events)?, &wanted)?).unwrap())
+            }
+            Cmd::Contribution { cook, recipe, batches } => {
+                if !(batches > 0.0 && batches <= 100.0) {
+                    return Err("batches: must be a number above 0, at most 100".into());
+                }
+                let p = self.profile(&cook, None);
+                Ok(serde_json::to_value(contribution(&self.state, &p, &ShopLine { recipe, batches })?).unwrap())
+            }
+            Cmd::Shopping { events, code, scans } => {
+                let found = match &code {
+                    Some(c) => scan::project(&scan::read_log(scans)?, &[])?.products.remove(c),
+                    None => None,
+                };
+                Ok(serde_json::to_value(shopping::project(&events, code.as_deref(), found.as_ref())).unwrap())
+            }
+            Cmd::Events {} => Ok(Value::Array(self.state.events())),
             Cmd::Profile { cook } => Ok(serde_json::to_value(self.profile(&cook, None)).unwrap()),
             Cmd::Edits {} => {
                 let st = &self.state;
                 let out: Vec<Value> = st.log.iter().enumerate().filter_map(|(seq, ev)| match ev {
                     Event::Edit { by, text, undo, .. } => {
-                        let check = st.check_undo(seq);
-                        let undone = st.undone.contains(&seq);
-                        Some(json!({ "seq": seq, "by": by, "text": text, "can_undo": !undo.is_empty(), "undone": undone,
+                        let id = &st.ids[seq];
+                        let check = st.check_undo(id);
+                        let undone = st.undone.contains(id);
+                        Some(json!({ "seq": seq, "id": id, "by": by, "text": text, "can_undo": !undo.is_empty(), "undone": undone,
                                      "stale": !undo.is_empty() && !undone && check.is_err(), "reason": check.err() }))
                     }
                     _ => None,
@@ -147,6 +205,12 @@ impl Engine {
                 self.state = r.state;
                 Ok(json!({ "replayed": r.replayed, "skipped": r.skipped, "events": self.state.log.len() }))
             }
+            Cmd::Merge { seed, events } => {
+                let m = crate::household::merge(seed, events)?;
+                self.state = m.state;
+                Ok(json!({ "applied": m.applied, "skipped": m.skipped, "events": self.state.log.len() }))
+            }
+            Cmd::Household { cook, events, code } => Ok(serde_json::to_value(crate::household::project(events, &self.state, &cook, code.as_deref())?).map_err(|e| e.to_string())?),
             Cmd::Times { node } => Ok(serde_json::to_value(self.state.times.iter().filter(|t| t.node == node).collect::<Vec<_>>()).unwrap()),
             Cmd::Canons {} => Ok(serde_json::to_value(&self.state.canons).unwrap()),
         }
@@ -262,6 +326,15 @@ impl Engine {
             }
         }
         Err(format!("unknown recipe {raw}"))
+    }
+}
+
+/// Scanning is refused when the build leaves it out (Cargo feature `scanner`).
+fn scanner_built() -> Result<(), String> {
+    if crate::flags::FeatureFlag::Scanner.info().compiled {
+        Ok(())
+    } else {
+        Err("this build has no barcode scanning".into())
     }
 }
 

@@ -1,0 +1,163 @@
+/* ===== scan history, with what the receipts later said ===== */
+const HISTORY = (() => {
+  const dollars = (v) => (Number.isFinite(v) ? "$" + v.toFixed(2) : "");
+  const obj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const clock = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+  /* One row per scan made in this household, newest first, with what became of it. */
+  function localScans() {
+    const events = HOUSE.events(), view = HOUSE.view();
+    const voided = new Set(), carts = new Map(), decided = new Map(), added = new Set(), priced = new Map(), scans = [];
+    for (const { id, body } of events) {
+      if (body.type === "scan") scans.push({ id, code: body.code, at: body.at });
+      else if (body.type === "void") voided.add(body.scan);
+      else if (body.type === "cart" && body.scan) carts.set(body.scan, body);
+      else if (body.type === "decide") decided.set(body.scan, body);
+      else if (body.type === "add" && body.scan) added.add(body.scan);
+      else if (body.type === "price") priced.set(body.purchase, body.cents);
+    }
+    /* "Not this, pick another" scans the same barcode again at the same moment: one row, the newest. */
+    const newest = new Map(scans.map((s) => [s.code + "@" + s.at, s.id]));
+    return scans.filter((s) => !voided.has(s.id) || newest.get(s.code + "@" + s.at) === s.id).reverse().map((s) => {
+      const cart = carts.get(s.id), d = decided.get(s.id), product = view.scans.products[s.code];
+      const item = d?.item || view.list.rows.find((r) => r.key === cart?.key)?.name || "";
+      const action = voided.has(s.id) ? "undone"
+        : cart ? (added.has(s.id) ? `added and ticked “${item}”` : cart.instead ? `got instead of “${item}”` : `ticked “${item}”`)
+        : d && d.key === null ? "skipped"
+        : product ? "found, nothing chosen" : "scanned, nothing chosen";
+      const cents = priced.get(s.id);
+      return { ...s, name: product?.name || "", price: cents ? (cents / 100).toFixed(2) : "", action };
+    });
+  }
+
+  /* Receipt events join a scan by barcode and time. Closest pairs first, each used once; two
+     minutes covers a phone clock that is a little off. */
+  function rowsFor(local, events) {
+    const receipts = new Map();
+    for (const e of events) {
+      const ref = obj(e.ref) ? e.ref : {}, at = Date.parse(ref.scanAt);
+      if (typeof ref.barcode !== "string" || !Number.isFinite(at)) continue;
+      const k = ref.barcode + "@" + at;
+      if (!receipts.has(k)) receipts.set(k, { code: ref.barcode, at, events: [], local: null });
+      receipts.get(k).events.push(e);
+    }
+    const pairs = [];
+    for (const row of receipts.values()) for (const r of local) if (r.code === row.code && Math.abs(r.at - row.at) <= 120000) {
+      const penalty = r.action === "skipped" && row.events.some((e) => e.type === "PriceRecorded") ? 120001 : 0;
+      pairs.push([Math.abs(r.at - row.at) + penalty, row, r]);
+    }
+    const used = new Set();
+    for (const [, row, r] of pairs.sort((a, b) => a[0] - b[0])) if (!row.local && !used.has(r.id)) { row.local = r; used.add(r.id); }
+    return {
+      mine: local.map((r) => [...receipts.values()].find((row) => row.local === r) || { code: r.code, at: r.at, events: [], local: r }),
+      rest: [...receipts.values()].filter((row) => !row.local).sort((a, b) => a.at - b.at),
+    };
+  }
+
+  function describe(row) {
+    const data = (e) => (obj(e.data) ? e.data : {});
+    const price = row.events.filter((e) => e.type === "PriceRecorded").pop();
+    const ids = row.events.filter((e) => e.type === "ProductIdentified");
+    const sure = ids.filter((e) => data(e).certainty === "confirmed").pop();
+    const r = row.local || {};
+    const name = r.name || (sure && data(sure).name) || "Unknown product";
+    let amount = r.price ? "$" + r.price : "";
+    if (price && dollars(data(price).price)) {
+      const d = data(price), got = dollars(d.price) + (d.qty > 1 ? " for " + d.qty : "");
+      const from = price.source === "shelf sign photo" ? "shelf sign" + (d.store ? ", " + d.store : "") : "receipt";
+      amount = [r.price && Number(r.price) !== d.price ? "typed $" + r.price : "", got + " (from " + from + ")"].filter(Boolean).join(" · ");
+    }
+    const notes = [];
+    for (const e of ids) if (data(e).certainty !== "confirmed") notes.push("Possibly " + data(e).name + " (" + (data(e).confidence || "low") + " confidence, not confirmed). No receipt price assigned.");
+    for (const e of row.events) if (typeof data(e).note === "string" && data(e).note && !notes.includes(data(e).note)) notes.push(data(e).note);
+    for (const e of row.events) if (e.type === "SubstitutionRecorded") notes.push(data(e).got + " " + (data(e).relation || "instead of") + " " + data(e).for + (data(e).confidence === "certain" ? "." : " (inferred, not certain)."));
+    return { name, amount, notes, time: clock(row.at), action: r.action || "", code: row.code };
+  }
+
+  /* Receipt lines that no scan is confirmed for. */
+  function unscanned(events) {
+    const plain = (e) => obj(e.data) && !(obj(e.ref) && e.ref.barcode);
+    const prices = events.filter((e) => e.type === "PriceRecorded" && plain(e) && dollars(e.data.price));
+    const subs = events.filter((e) => e.type === "SubstitutionRecorded" && plain(e));
+    const itemOf = (e) => (obj(e.ref) ? e.ref.itemId : null);
+    return prices.map((e) => {
+      const same = (x) => x.source === e.source && itemOf(e) && itemOf(x) === itemOf(e);
+      /* The nth price for an item goes with the nth substitution recorded for it. */
+      const sub = subs.filter(same)[prices.filter(same).indexOf(e)];
+      return {
+        line: String(e.data.receiptLine || "Receipt line"),
+        price: dollars(e.data.price) + (e.data.qty > 1 ? " for " + e.data.qty : ""),
+        maybe: events.filter((p) => p.type === "ProductIdentified" && obj(p.data) && p.data.certainty !== "confirmed" && [].concat(p.data.receiptLines || []).includes(e.data.receiptLine))
+          .map((p) => p.ref.barcode + " (" + (p.data.confidence || "low") + ")"),
+        notes: [typeof e.data.note === "string" ? e.data.note : "", sub ? sub.data.got + " " + (sub.data.relation || "instead of") + " " + sub.data.for + (sub.data.confidence === "certain" ? "." : " (inferred, not certain).") : ""].filter(Boolean),
+      };
+    });
+  }
+
+  function totals(events) {
+    const byStore = new Map();
+    for (const e of events) if (e.type === "TripTotalRecorded" && obj(e.data) && dollars(e.data.total)) byStore.set(e.data.store || e.id, e.data);
+    return [...byStore.values()].map((d) => {
+      const saved = obj(d.savings) ? Object.values(d.savings).filter(Number.isFinite).reduce((a, b) => a + b, 0) : 0;
+      return { sum: (d.store || "Store") + " receipt total: " + dollars(d.total), parts: [dollars(d.subtotal) && "subtotal " + dollars(d.subtotal), dollars(d.tax) && "tax " + dollars(d.tax), d.items && d.items + " items", saved && "savings " + dollars(saved)].filter(Boolean).join(" · ") };
+    });
+  }
+
+  function build(events) {
+    const { mine, rest } = rowsFor(localScans(), events);
+    const rowHtml = (row) => { const d = describe(row); return `<div class="log"><b>${esc(d.time)}</b> ${esc(d.name)}${d.amount ? " · " + esc(d.amount) : ""}<span class="note">${esc([d.code, d.action].filter(Boolean).join(" · "))}</span>${d.notes.map((n) => `<span class="note">${esc(n)}</span>`).join("")}</div>`; };
+    const sums = totals(events), missing = unscanned(events);
+    const why = (m) => (m.maybe.length ? "Uncertain: may be " + (m.maybe.length > 1 ? "one of these scans" : "this scan") + ": " + m.maybe.join(", ") + "." : "");
+    const html = sums.map((t) => `<p class="total"><b>${esc(t.sum)}</b><span class="note">${esc(t.parts)}</span></p>`).join("") +
+      (mine.map(rowHtml).join("") || `<p class="note">Nothing scanned yet.</p>`) +
+      (rest.length ? `<h2>On receipts, with no scan here</h2>${rest.map(rowHtml).join("")}` : "") +
+      (missing.length ? `<h2>On receipt, not scanned</h2>${missing.map((m) => `<div class="log">${esc(m.line)} · ${esc(m.price)}${[why(m), ...m.notes].filter(Boolean).map((n) => `<span class="note">${esc(n)}</span>`).join("")}</div>`).join("")}` : "");
+    const line = (row) => { const d = describe(row); return [d.time, row.code, d.name, d.amount, d.action, ...d.notes].filter(Boolean).join("  "); };
+    const text = [...rest.map(line), ...mine.slice().reverse().map(line),
+      ...missing.map((m) => ["On receipt, not scanned", m.line, m.price, why(m), ...m.notes].filter(Boolean).join("  ")),
+      ...sums.map((t) => t.sum + " (" + t.parts + ")")].join("\n");
+    return { html, text };
+  }
+
+  function show() {
+    let events = HOUSE.flagOn("receipts") ? HOUSE.view().receipts : [];
+    let view;
+    try { view = build(events); } catch (e) { view = build([]); }   /* a bad receipt must not take the history away */
+    TRIP.sheet(`<div class="sheet-head"><h2>Scan history</h2><button type="button" class="act" id="sh-close">Close</button></div>
+      <button type="button" class="act wide" id="sh-copy">Copy scan log</button>${view.html}`);
+    $("sh-close").onclick = TRIP.closeSheet;
+    $("sh-copy").onclick = async () => {
+      try { await navigator.clipboard.writeText(view.text); $("sh-copy").textContent = "Copied"; }
+      catch (e) { $("sh-copy").insertAdjacentHTML("afterend", `<textarea readonly rows="10" class="gr-copy">${esc(view.text)}</textarea>`); }
+    };
+  }
+
+  return { show };
+})();
+
+/* ===== bringing a trip list or a receipt file in ===== */
+const IMPORT = (() => {
+  /* The same file brought in on two phones names the same events, so nothing doubles. */
+  const idFor = (kind, id) => (kind + "-" + String(id).replace(/[^A-Za-z0-9_-]/g, "_") + "-00000000").slice(0, 64);
+  function run(text) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw new Error("That is not a list or receipt file."); }
+    let items = 0, receipts = 0;
+    if (data && Array.isArray(data.stores)) {
+      for (const g of data.stores) for (const i of g.items || []) {
+        if (!i || typeof i.id !== "string" || typeof i.text !== "string") continue;
+        HOUSE.emit({ type: "add", item: i.id, name: i.text, qty: String(i.qty ?? ""), store: String(g.name || ""), match: Array.isArray(i.match) ? i.match.filter((m) => typeof m === "string") : [] }, idFor("trip", i.id));
+        items++;
+      }
+    } else if (data && Array.isArray(data.events)) {
+      for (const e of data.events) {
+        if (!e || typeof e.id !== "string" || typeof e.type !== "string") continue;
+        HOUSE.emit({ type: "receipt", event: e }, idFor("rcpt", e.id));
+        receipts++;
+      }
+    }
+    if (!items && !receipts) throw new Error("That file has no list items or receipt lines.");
+    return items ? `Brought in ${items} list items.` : `Brought in ${receipts} receipt lines.`;
+  }
+  return { run };
+})();
