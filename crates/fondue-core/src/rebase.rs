@@ -6,11 +6,12 @@
 //!
 //! Revision ids are content hashes, so a recipe that pointed at a built-in
 //! revision that has since changed gets a new id when it is replayed. Every later
-//! event that named the old id, a moved log position, or a renamed recipe is
-//! rewritten to match.
+//! event that named the old revision or a renamed recipe is rewritten to match.
+//! Event ids never change, so Undo and Retract need no rewriting.
 
 use crate::model::{Body, NodeId, Pin, RevId};
-use crate::state::{content_id, Event, PrefOp, State};
+use crate::state::{content_id, read_log, Event, EventId, Logged, PrefOp, State};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct Rebased {
@@ -20,23 +21,23 @@ pub struct Rebased {
     pub skipped: usize,
 }
 
-struct Carry {
-    st: State,
-    /// Old log position to new log position.
-    moved: BTreeMap<usize, usize>,
+/// Replays events made on one log onto another.
+pub(crate) struct Carry {
+    pub(crate) st: State,
     /// Recipes of the visitor's that had to take another id.
     nodes: BTreeMap<NodeId, NodeId>,
     revs: BTreeMap<RevId, RevId>,
 }
 
-pub fn rebase(seed: Vec<Event>, saved: Vec<Event>, saved_seed_len: Option<usize>) -> Result<Rebased, String> {
+pub fn rebase(seed: Vec<Value>, saved: Vec<Value>, saved_seed_len: Option<usize>) -> Result<Rebased, String> {
+    let (seed, saved) = (read_log(seed)?, read_log(saved)?);
     let old_len = match saved_seed_len {
         Some(n) if n <= saved.len() => n,
         Some(n) => return Err(format!("saved log is shorter than its seed ({} < {})", saved.len(), n)),
         // A log saved before seeds had ids: treat it as seeded if it starts with the same kinds of events.
         None => {
             let n = seed.len();
-            let same = saved.len() >= n && saved[..n].iter().zip(seed.iter()).all(|(a, b)| std::mem::discriminant(a) == std::mem::discriminant(b));
+            let same = saved.len() >= n && saved[..n].iter().zip(seed.iter()).all(|(a, b)| std::mem::discriminant(&a.event) == std::mem::discriminant(&b.event));
             if !same {
                 return Err("saved log does not start with a seed".into());
             }
@@ -44,48 +45,44 @@ pub fn rebase(seed: Vec<Event>, saved: Vec<Event>, saved_seed_len: Option<usize>
         }
     };
     // A rating or a recorded time that was taken back directly is dropped with its retract.
-    let taken_back: BTreeSet<usize> = saved[old_len..].iter().filter_map(|e| match e { Event::Retract { seq, .. } => Some(*seq), _ => None }).collect();
-    let mut carry = Carry { st: State::from_events(seed)?, moved: BTreeMap::new(), nodes: BTreeMap::new(), revs: BTreeMap::new() };
+    let taken_back: BTreeSet<EventId> = saved[old_len..].iter().filter_map(|l| match &l.event { Event::Retract { retracts, .. } => Some(retracts.clone()), _ => None }).collect();
+    let mut carry = Carry::new(State::from_log(seed)?);
     let (mut replayed, mut skipped) = (0, 0);
-    for (i, ev) in saved.into_iter().enumerate().skip(old_len) {
-        let outcome = match ev {
-            Event::CookLog { .. } | Event::TimeLog { .. } if taken_back.contains(&i) => continue,
-            Event::Commit { .. } => match carry.commit(ev) {
-                Some(commit) => carry.apply(i, commit),
-                // The new seed already holds it.
-                None => continue,
-            },
-            Event::Head { .. } | Event::Publish { .. } | Event::Label { .. } | Event::Pref { .. } | Event::Session { .. }
-            | Event::Shop { .. } | Event::CookLog { .. } | Event::TimeLog { .. } | Event::Edit { .. } => {
-                let ev = carry.rewrite(ev);
-                carry.apply(i, ev)
-            }
-            Event::Undo { undoes, by } => match carry.moved.get(&undoes) {
-                Some(&n) => carry.apply(i, Event::Undo { undoes: n, by }),
-                // Its edit was not replayed: nothing to undo here.
-                None => false,
-            },
+    for l in saved.into_iter().skip(old_len) {
+        match l.event {
+            Event::CookLog { .. } | Event::TimeLog { .. } if taken_back.contains(&l.id) => continue,
             Event::Canon { .. } | Event::Profile { .. } | Event::Retract { .. } => continue,
-        };
-        if outcome {
-            replayed += 1;
-        } else {
-            skipped += 1;
+            _ => {}
+        }
+        match carry.replay(l) {
+            // The new seed already holds it.
+            Ok(false) => continue,
+            Ok(true) => replayed += 1,
+            Err(_) => skipped += 1,
         }
     }
     Ok(Rebased { state: carry.st, replayed, skipped })
 }
 
 impl Carry {
-    fn apply(&mut self, old_seq: usize, ev: Event) -> bool {
-        let mut next = self.st.clone();
-        let at = next.log.len();
-        if next.apply(ev).is_err() {
-            return false;
+    pub(crate) fn new(st: State) -> Carry {
+        Carry { st, nodes: BTreeMap::new(), revs: BTreeMap::new() }
+    }
+
+    /// Apply one event from elsewhere. Ok(false): there is nothing to add. Err:
+    /// it does not fit here, and the log is as it was.
+    pub(crate) fn replay(&mut self, l: Logged) -> Result<bool, String> {
+        let ev = match l.event {
+            Event::Commit { .. } => match self.commit(l.event) {
+                Some(commit) => commit,
+                None => return Ok(false),
+            },
+            ev => self.rewrite(ev),
+        };
+        if self.st.position(&l.id).is_some() {
+            return Ok(false);
         }
-        self.moved.insert(old_seq, at);
-        self.st = next;
-        true
+        self.st.apply_as(ev, Some(l.id)).map(|_| true)
     }
 
     fn node(&self, n: &str) -> NodeId {
@@ -203,11 +200,11 @@ impl Carry {
                 list.retain(|l| self.st.node_revs.contains_key(&l.recipe));
                 Event::Shop { cook, list }
             }
-            Event::Retract { seq, by } => {
-                // A position that was not replayed must not point at someone else's entry.
-                Event::Retract { seq: self.moved.get(&seq).copied().unwrap_or(usize::MAX), by }
+            // `after` names nodes of the log it came from if any were renamed: let it be recorded again.
+            Event::Edit { by, text, undo, after } => {
+                let after = if self.nodes.is_empty() && self.revs.is_empty() { after } else { vec![] };
+                Event::Edit { by, text, undo: undo.into_iter().map(|u| self.rewrite(u)).collect(), after }
             }
-            Event::Edit { by, text, undo, after } => Event::Edit { by, text, undo: undo.into_iter().map(|u| self.rewrite(u)).collect(), after },
             other => other,
         }
     }

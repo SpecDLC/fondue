@@ -11,6 +11,7 @@
 <style>
 /* __TOKENS_CSS__ */
 /* __COMPONENTS_CSS__ */
+/* __APP_CSS__ */
 </style>
 </head>
 <body>
@@ -20,6 +21,7 @@
     <b class="brand">Fondue</b>
     <div class="title"><h1 id="screen-title">Recipes</h1><span id="progress" class="progress" aria-live="polite"></span></div>
     <div data-tpl="nav"></div>
+    <span id="sync-chip" role="status" hidden></span>
     <button type="button" class="act activity-btn" data-open="activity" id="activity-btn"><span class="ag-dot" aria-hidden="true"></span>Activity</button>
   </header>
   <div class="toast" id="toast" role="status"></div>
@@ -46,9 +48,10 @@
       <li><a href="#prices">Prices<span class="badge">Planned</span></a></li>
       <li><a href="#catalog">Product catalog<span class="badge">Planned</span></a></li>
     </ul>
+    <div id="app-more" hidden></div>
     <details id="privacy-box" class="privacy">
       <summary class="note">Privacy: what this page keeps and measures</summary>
-      <p class="note" id="privacy" style="margin:8px 0 0;max-width:75ch">Recipes, choices and the cooking times you record stay in this browser. The only server-side measurement is Cloudflare Web Analytics, and it is there to improve the product. A review saw the beacon send the page path, referrer, browser and OS, country, and page-load timings. Cloudflare says Web Analytics uses no cookies or localStorage for tracking and does not fingerprint visitors. A visitor who wants no analytics can run <span class="mono">./build.sh</span> and open the self-contained page locally. Cloudflare does not add the beacon there. Fonts still load from the font host unless they are self-hosted.</p>
+      <p class="note" id="privacy" style="margin:8px 0 0;max-width:75ch">Signed out, recipes, choices and the cooking times you record stay in this browser. Signed in, your household data (recipes, lists, trips and cooking) syncs to Fondue's private storage on Cloudflare, so it survives a cleared browser and reaches your other phones. The only server-side measurement is Cloudflare Web Analytics, and it is there to improve the product. A review saw the beacon send the page path, referrer, browser and OS, country, and page-load timings. Cloudflare says Web Analytics uses no cookies or localStorage for tracking and does not fingerprint visitors. A visitor who wants no analytics can run <span class="mono">./build.sh</span> and open the self-contained page locally. Cloudflare does not add the beacon there. Fonts still load from the font host unless they are self-hosted.</p>
     </details>
   </div>
   <div id="sec-pantry" data-planned="pantry" hidden></div>
@@ -113,7 +116,7 @@
   <div id="sec-engine" hidden>
     <section aria-labelledby="h-hood">
       <h2 id="h-hood">Under the hood</h2>
-      <p class="note" style="margin:0;max-width:75ch">Fondue prototype 0.3 · Rust → WASM · event-sourced. One recipe graph, replayed from an event log inside your browser. Change the canon or the contract dial and watch the sheet, the lockfile and the log respond. Recipes, choices and the cooking times you record stay in this browser. <a href="#more" data-privacy>Privacy</a></p>
+      <p class="note" style="margin:0;max-width:75ch">Fondue prototype 0.3 · Rust → WASM · event-sourced. One recipe graph, replayed from an event log inside your browser. Change the canon or the contract dial and watch the sheet, the lockfile and the log respond. Signed out, recipes, choices and the cooking times you record stay in this browser; signed in, household data syncs to Fondue's private storage on Cloudflare. <a href="#more" data-privacy>Privacy</a></p>
       <div class="stats" aria-live="polite">
         <div><span class="cap">Events</span><b id="s-events">–</b></div>
         <div><span class="cap">Revisions</span><b id="s-revs">–</b></div>
@@ -241,8 +244,18 @@ function callOnce(cmd) {
 }
 function toast(msg, err) { const t = $("toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : ""); }
 function save() { try { localStorage.setItem("fondue.log.v2", JSON.stringify(call({ op: "events" }))); } catch (e) {} }
+/* Every event made here gets its own id, so the same event can be sent or merged any number of times.
+   crypto.randomUUID needs https; this does not. */
+const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+/* The household app, when this build carries it (web/app). Without it the page keeps to itself. */
+let APP = false;
+function appendEvent(event) {
+  const r = call({ op: "append", event: { id: uid(), ...event } });
+  if (APP) HOUSE.appended(r);
+  return r;
+}
 function append(event) {
-  try { const r = call({ op: "append", event }); save(); return r; }
+  try { const r = appendEvent(event); save(); return r; }
   catch (e) { toast(e.message, true); return null; }
 }
 
@@ -408,9 +421,9 @@ function render() {
       : e.type === "session" ? `${e.cook}: ${e.session.active ? "cooking " + e.session.recipe + " step " + (e.session.step + 1) : e.session.recipe || "no recipe open"}`
       : e.type === "shop" ? `${e.cook}: grocery list [${e.list.map((l) => l.recipe + " x" + l.batches).join(", ")}]`
       : e.type === "time_log" ? `${e.cook} took ${e.mins} min: ${e.node}@${short(e.rev)} ${e.step ? "one step" : "whole recipe"}`
-      : e.type === "retract" ? `took back #${e.seq}`
+      : e.type === "retract" ? `took back #${log.findIndex((x) => x.id === e.retracts)}`
       : e.type === "edit" ? `${e.by === "agent" ? "agent" : e.by}: ${e.text}`
-      : e.type === "undo" ? `undoes: #${String(e.undoes).padStart(3, "0")} ${(log[e.undoes] && log[e.undoes].text) || ""}`
+      : e.type === "undo" ? `undoes: #${String(log.findIndex((x) => x.id === e.undoes)).padStart(3, "0")} ${(log.find((x) => x.id === e.undoes) || {}).text || ""}`
       : e.type === "head" ? `${e.scope} → ${e.node}@${short(e.rev)}` : e.type === "canon" ? e.canon.id
       : `${e.node || ""} ${e.label || ""}`;
     return `#${String(n).padStart(3, "0")}  ${e.type.padEnd(9)} ${what}`;
@@ -428,6 +441,7 @@ function resetLog() {
   const tail = was.slice(seedLen);
   // The reset replaced the log, so its Undo can't live in the log. Keep it next to the log, so it survives a reload.
   try { if (tail.length) localStorage.setItem(RESET_KEY, JSON.stringify({ seedLen, tail })); else localStorage.removeItem(RESET_KEY); } catch (e) {}
+  if (APP) HOUSE.reset();
   render(); toast("Reset to the seed log.");
   return tail;
 }
@@ -437,7 +451,7 @@ function resetBackup() { try { const r = JSON.parse(localStorage.getItem(RESET_K
 function undoReset() {
   const r = resetBackup(); if (!r) return;
   if (call({ op: "events" }).length !== r.seedLen) { toast("The reset can't be undone: there are changes since. Nothing was changed.", true); return; }
-  try { for (const e of r.tail) rawAppend(e); localStorage.removeItem(RESET_KEY); if (banner.known) baselineBanner(); refreshNames(); toast("Reset undone."); }
+  try { for (const e of r.tail) rawAppend(e); localStorage.removeItem(RESET_KEY); if (APP) HOUSE.unreset(); if (banner.known) baselineBanner(); refreshNames(); toast("Reset undone."); }
   catch (e) { call({ op: "load", events: lastGoodLog() }); toast("The reset can't be undone: " + e.message, true); }
   render();
 }
@@ -512,6 +526,7 @@ function showRoute() {
   if (routed && next === route) return;
   routed = true; route = next; ui.msg = ""; ui.fromRecipes = false; ui.unticking = false;
   closeActivity();
+  if (APP) TRIP.route();
   for (const r of ROUTES) $("sec-" + r).hidden = r !== route;
   const [title, area] = SCREENS[route];
   $("screen-title").textContent = title;
@@ -574,7 +589,7 @@ const agent = { last: 0, lines: [], n: 0 };
 const pending = [];   /* consequential calls from an agent, waiting for a person to click */
 let lastSess = { timers: [] }, chimed = new Set();
 
-function rawAppend(event) { const r = call({ op: "append", event }); save(); return r; }
+function rawAppend(event) { const r = appendEvent(event); save(); return r; }
 function sess() { return call({ op: "session", cook: COOK }); }
 function putSession(s) { return rawAppend({ type: "session", cook: COOK, session: s }); }
 const isRecipeKind = (c) => c.kind === "preparation" || c.kind === "gathering";
@@ -704,7 +719,7 @@ const acts = {
     const now = Date.now();
     if (s.timers.some((t) => t.step === idx && now < t.at + t.mins * 60000)) throw new Error("A timer for step " + (idx + 1) + " is already running");
     const label = (input.label || st.verb).trim().toLowerCase();
-    const t = { id: "t" + call({ op: "events" }).length, step: idx, label, mins, at: now };
+    const t = { id: "t" + uid().slice(0, 12), step: idx, label, mins, at: now };
     putSession({ ...clone(s), timers: [...s.timers, t] });
     return { data: { id: t.id, step: idx + 1, mins, label }, sentence: "Started the " + fmtMin(mins) + " min " + label + " timer", undo: [{ type: "session", cook: COOK, session: s }] };
   },
@@ -728,7 +743,7 @@ const acts = {
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new Error("rating: must be a whole number from 1 to 5");
     if (input.notes != null && typeof input.notes !== "string") throw new Error("notes: must be text");
     const r = rawAppend({ type: "cook_log", cook: COOK, node: tree.node, rev: tree.rev, rating, note: input.notes || "" });
-    return { data: { id: tree.node, rating }, sentence: "Logged " + rating + (rating === 1 ? " star" : " stars") + " for " + tree.name, undo: [{ type: "retract", seq: r.seq, by: COOK }] };
+    return { data: { id: tree.node, rating }, sentence: "Logged " + rating + (rating === 1 ? " star" : " stars") + " for " + tree.name, undo: [{ type: "retract", retracts: r.id, by: COOK }] };
   },
   /* Put a recipe on the grocery list at this many batches. 0 takes it off. */
   shop(input) {
@@ -766,7 +781,7 @@ const acts = {
       node = st._node; rev = st._rev; step = st.text; what = plain(st.verb) + " in " + st.from;
     }
     const r = rawAppend({ type: "time_log", cook: COOK, node, rev, step, mins, note: input.notes || "" });
-    return { data: { id: node, step, mins }, sentence: "Recorded " + fmtMin(mins) + " min for " + what, undo: [{ type: "retract", seq: r.seq, by: COOK }] };
+    return { data: { id: node, step, mins }, sentence: "Recorded " + fmtMin(mins) + " min for " + what, undo: [{ type: "retract", retracts: r.id, by: COOK }] };
   },
   finish() {
     const { s, tree } = current();
@@ -780,7 +795,7 @@ const acts = {
   },
   rate(node, rev, rating) {
     const r = rawAppend({ type: "cook_log", cook: COOK, node, rev, rating, note: "" });
-    return { sentence: "Rated " + nameOf(node) + " " + rating + (rating === 1 ? " star" : " stars"), undo: [{ type: "retract", seq: r.seq, by: COOK }] };
+    return { sentence: "Rated " + nameOf(node) + " " + rating + (rating === 1 ? " star" : " stars"), undo: [{ type: "retract", retracts: r.id, by: COOK }] };
   },
   /* Any one profile field, as the page's own controls set it. The undo puts back the value it held. */
   pref(set) {
@@ -823,7 +838,7 @@ const STRIP_MAX = 20;
 function stripLines() {
   let edits = [];
   try { edits = call({ op: "edits" }); } catch (e) {}
-  const lines = edits.slice(-STRIP_MAX).reverse().map((x) => ({ key: String(x.seq), text: (x.by === "agent" ? "" : "You: ") + x.text, done: x.undone, can: x.can_undo, stale: x.stale, reason: x.reason }));
+  const lines = edits.slice(-STRIP_MAX).reverse().map((x) => ({ key: x.id, seq: x.seq, text: (x.by === "agent" ? "" : "You: ") + x.text, done: x.undone, can: x.can_undo, stale: x.stale, reason: x.reason }));
   const r = resetBackup();
   if (r) lines.unshift({ key: "reset", text: "Put everything back to the start", done: false, can: true, stale: call({ op: "events" }).length !== r.seedLen, reason: "The reset can't be undone: there are changes since." });
   return lines;
@@ -928,7 +943,7 @@ function wireShell() {
 }
 function undoLine(key) {
   if (key === "reset") return undoReset();
-  try { rawAppend({ type: "undo", undoes: +key, by: COOK }); ui.msg = ""; refreshNames(); closeCook(); }
+  try { rawAppend({ type: "undo", undoes: key, by: COOK }); ui.msg = ""; refreshNames(); closeCook(); }
   catch (e) { ui.msg = e.message; toast(e.message, true); }   /* a stale or repeated Undo is refused by the engine, in plain words */
   render();
 }
@@ -1098,7 +1113,9 @@ const FONDUE_TOOLS = [
   ["undo", "Undo one edit the way its Undo button does. Pass that edit's seq. This appends an undo event and nothing else.", { type: "object", properties: { seq: { type: "integer", minimum: 0 } }, required: ["seq"], additionalProperties: false }, {}, rawTool((input) => {
     if (!Number.isInteger(input.seq) || input.seq < 0) throw new Error("seq: must be a whole number");
     ui.msg = "";
-    undoLine(String(input.seq));
+    const edit = call({ op: "edits" }).find((x) => x.seq === input.seq);
+    if (!edit) throw new Error("seq: #" + input.seq + " is not an edit that can be undone");
+    undoLine(edit.id);
     if (ui.msg) throw new Error(ui.msg);
     return { ok: true, undoes: input.seq };
   })],
@@ -1275,14 +1292,15 @@ function untickControl(done) {
 }
 function renderProgress() {
   let text = "";
-  if (route === "list" || route === "trip") {
+  if (APP && (route === "list" || route === "trip")) text = TRIP.progress();
+  else if (route === "list" || route === "trip") {
     const g = groceryNow();
     if (g.items.length) text = g.items.filter(isTicked).length + " of " + g.items.length + " ticked";
   }
   if ($("progress").textContent !== text) $("progress").textContent = text;   /* announced once per change */
 }
 function copyGrocery() {
-  const text = groceryText(groceryNow());
+  const text = APP ? TRIP.listText() : groceryText(groceryNow());
   const byHand = () => { ui.byHand = true; renderCook(); const el = $("gr-text"); if (el) el.select(); toast("This browser would not copy it. The list is selected below.", true); };
   if (!navigator.clipboard || !navigator.clipboard.writeText) return byHand();
   navigator.clipboard.writeText(text).then(() => { ui.byHand = false; toast("Grocery list copied."); renderCook(); }, byHand);
@@ -1356,14 +1374,15 @@ function renderCook() {
   const msg = ui.msg ? `<p class="note st-violates" role="alert">${esc(ui.msg)}</p>` : "";
   for (const [r, id] of Object.entries(PANES)) if (r !== route) $(id).textContent = "";
   if (route === "recipes") $("rc-pane").innerHTML = msg + recipesPane(s, tree, steps);
-  else if (route === "list") $("ls-pane").innerHTML = msg + listPane();
-  else if (route === "trip") $("tr-pane").innerHTML = msg + tripPane();
+  else if (route === "list") $("ls-pane").innerHTML = msg + (APP ? TRIP.listPane() : listPane());
+  else if (route === "trip") $("tr-pane").innerHTML = msg + (APP ? TRIP.tripPane() : tripPane());
   else if (route === "cook") $("ck-pane").innerHTML = msg + cookPane(s, tree, steps);
   renderProgress();
   embedJsonLd(tree ? tree.node : null);
   for (const t of s.timers) if (Date.now() >= t.at + t.mins * 60000) chimed.add(t.id);
   syncWake(s.active);
   renderStrip();
+  if (APP) HOUSE.shell();
 }
 
 function embedJsonLd(node) {
@@ -1417,9 +1436,13 @@ function wireCook() {
   $("views").addEventListener("change", (ev) => {
     const el = ev.target;
     if (el.dataset.tick !== undefined) {
-      const t = { ...ticks() };
-      if (el.checked) t[el.dataset.tick] = el.dataset.sig; else delete t[el.dataset.tick];
-      setTicks(t); renderCook();
+      if (APP) TRIP.tick(el.dataset.tick, el.checked);
+      else {
+        const t = { ...ticks() };
+        if (el.checked) t[el.dataset.tick] = el.dataset.sig; else delete t[el.dataset.tick];
+        setTicks(t);
+      }
+      renderCook();
       const again = document.querySelector(`input[data-tick="${CSS.escape(el.dataset.tick)}"]`); if (again) again.focus();
     } else if (el.dataset.shop) {
       const v = parseFloat(el.value);
@@ -1448,7 +1471,7 @@ function wireCook() {
     else if (a === "gr-copy") copyGrocery();
     else if (a === "gr-print") window.print();
     else if (a === "gr-untick" || a === "gr-untick-no" || a === "gr-untick-yes") {
-      if (a === "gr-untick-yes") setTicks({});
+      if (a === "gr-untick-yes") APP ? TRIP.untickAll() : setTicks({});
       ui.unticking = a === "gr-untick";
       renderCook();
       const next = document.querySelector(ui.unticking ? '[data-act="gr-untick-no"]' : a === "gr-untick-no" ? '[data-act="gr-untick"]' : "#sec-trip input[data-tick]");
@@ -1505,6 +1528,8 @@ function wireCook() {
   setInterval(tick, 1000);
 }
 
+/* __APP_JS__ */
+
 (async function boot() {
   try {
     BIN = Uint8Array.from(atob(WASM_B64), (c) => c.charCodeAt(0));
@@ -1532,7 +1557,15 @@ function wireCook() {
       }
     }
     try { if (!saved || (was && was.id === seedId) || note) localStorage.setItem(SEED_KEY, JSON.stringify({ id: seedId, len: seed.length })); } catch (e) {}
-    wire(); wireCook(); wireShell(); render();
+    wire(); wireCook(); wireShell();
+    /* The household log is read before the first draw; the network never is. */
+    if (typeof HOUSE !== "undefined") {
+      APP = true;
+      $("app-more").hidden = false;
+      await HOUSE.start();
+      TRIP.start();
+    }
+    render();
     $("boot").hidden = true; showRoute(); window.addEventListener("hashchange", showRoute); baselineBanner();
     if (note) toast(note);
   } catch (e) {

@@ -131,16 +131,16 @@ fn a_cook_log_can_be_taken_back_once_and_the_log_only_grows() {
     let mut e = engine();
     let avg = |e: &mut Engine| run(e, json!({"op": "view", "root": "p:bechamel-nana", "cook": "patrick"}))["data"]["tree"]["outcome_n"].as_u64().unwrap();
     let n0 = avg(&mut e);
-    let seq = events(&mut e);
-    run(&mut e, json!({"op": "append", "event": {"type": "cook_log", "cook": "patrick", "node": "p:bechamel-nana", "rev": "^", "rating": 5}}));
+    let count = events(&mut e);
+    let rated = run(&mut e, json!({"op": "append", "event": {"type": "cook_log", "cook": "patrick", "node": "p:bechamel-nana", "rev": "^", "rating": 5}}))["data"]["id"].clone();
     assert_eq!(avg(&mut e), n0 + 1);
-    let r = run(&mut e, json!({"op": "append", "event": {"type": "retract", "seq": seq, "by": "patrick"}}));
+    let r = run(&mut e, json!({"op": "append", "event": {"type": "retract", "retracts": &rated, "by": "patrick"}}));
     assert_eq!(r["ok"], true, "{}", r);
     assert_eq!(avg(&mut e), n0);
-    assert_eq!(events(&mut e), seq + 2);
-    let twice = run(&mut e, json!({"op": "append", "event": {"type": "retract", "seq": seq, "by": "patrick"}}));
+    assert_eq!(events(&mut e), count + 2);
+    let twice = run(&mut e, json!({"op": "append", "event": {"type": "retract", "retracts": &rated, "by": "patrick"}}));
     assert_eq!(twice["ok"], false);
-    let not_a_rating = run(&mut e, json!({"op": "append", "event": {"type": "retract", "seq": 0, "by": "patrick"}}));
+    let not_a_rating = run(&mut e, json!({"op": "append", "event": {"type": "retract", "retracts": "not-an-event", "by": "patrick"}}));
     assert_eq!(not_a_rating["ok"], false);
 }
 
