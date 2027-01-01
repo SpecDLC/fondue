@@ -9,7 +9,7 @@
 use crate::model::{Body, NodeId, Profile};
 use crate::resolve::{RSlot, Resolved, Resolver};
 use crate::state::{ShopLine, State};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -61,6 +61,9 @@ pub struct Buy {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Use {
+    /// What the picked item is a kind of: "Milk" for whole milk.
+    #[serde(skip)]
+    also: Vec<String>,
     pub recipe: String,
     pub role: String,
     pub qty: String,
@@ -71,14 +74,14 @@ pub struct Use {
 // ---------- amounts ----------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Dim {
+pub(crate) enum Dim {
     Volume,
     Weight,
 }
 
 /// `size` is in teaspoons for volume and grams for weight.
 #[derive(Clone, Copy, Debug)]
-struct Unit {
+pub(crate) struct Unit {
     dim: Dim,
     size: f64,
     metric: bool,
@@ -122,7 +125,7 @@ fn count_unit(word: &str) -> Option<&'static str> {
 }
 
 #[derive(Clone, Debug)]
-enum Amount {
+pub(crate) enum Amount {
     Measured(f64, Unit),
     /// A counted thing: "" for bare numbers ("¼" onion).
     Count(f64, String),
@@ -184,7 +187,7 @@ fn clean(word: &str) -> String {
 }
 
 /// An ingredient line's amount ("4 Tbsp", "¼"). None for words such as "pinch".
-fn parse_qty(qty: &str) -> Option<Amount> {
+pub(crate) fn parse_qty(qty: &str) -> Option<Amount> {
     let (n, rest) = leading_number(qty)?;
     let word = rest.iter().map(|w| clean(w)).collect::<Vec<_>>().join(" ");
     Some(match unit(&word) {
@@ -194,7 +197,7 @@ fn parse_qty(qty: &str) -> Option<Amount> {
 }
 
 /// A whole imported line ("2 cups chicken broth") split into amount and name.
-fn parse_line(line: &str) -> (Option<Amount>, String) {
+pub(crate) fn parse_line(line: &str) -> (Option<Amount>, String) {
     let whole = || (None, line.trim().to_string());
     let Some((n, rest)) = leading_number(line) else { return whole() };
     if rest.first().is_none_or(|w| w.starts_with('(')) {
@@ -329,7 +332,7 @@ fn metric(v: f64, small: &str, big: &str) -> String {
 
 /// Everything summed for one ingredient.
 #[derive(Default)]
-struct Sum {
+pub(crate) struct Sum {
     name: String,
     /// Teaspoons, the largest unit used, and whether any of it was US.
     volume: Option<(f64, f64, bool)>,
@@ -338,13 +341,13 @@ struct Sum {
     counts: BTreeMap<String, f64>,
     /// Amounts that are not numbers, with how many times each is needed.
     loose: BTreeMap<String, f64>,
-    package: Option<String>,
+    pub(crate) package: Option<String>,
     needs_choice: bool,
     uses: Vec<Use>,
 }
 
 impl Sum {
-    fn add(&mut self, amount: Option<Amount>, raw: &str, times: f64) {
+    pub(crate) fn add(&mut self, amount: Option<Amount>, raw: &str, times: f64) {
         match amount {
             Some(Amount::Measured(n, u)) => {
                 let base = n * u.size * times;
@@ -365,7 +368,7 @@ impl Sum {
         }
     }
 
-    fn amount(&self) -> (String, bool) {
+    pub(crate) fn amount(&self) -> (String, bool) {
         let mut parts = vec![];
         if let Some((tsp, largest, us)) = self.volume {
             parts.push(if us { us_volume(tsp, largest) } else { metric(tsp * TSP_ML, "ml", "L") });
@@ -393,7 +396,7 @@ impl Sum {
     }
 
     /// How many packages cover the total, when the whole total is in the package's measure.
-    fn buy(&self) -> Option<Buy> {
+    pub(crate) fn buy(&self) -> Option<Buy> {
         let package = self.package.as_deref()?;
         let (n, rest) = leading_number(package)?;
         let u = unit(&clean(rest.first()?))?;
@@ -424,6 +427,53 @@ impl Sum {
         };
         Some(Buy { text: format!("{} × {} {} {}", decimal(count), decimal(n), clean(&rest[0]), if one { noun } else { many }), note })
     }
+}
+
+// ---------- one recipe's share, for the shared shopping list ----------
+
+/// What one recipe needs, line by line, as this cook would make it now. The
+/// shared list keeps these, so every device adds up the same lines.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Line {
+    /// The ingredient: the same key means the same thing to buy.
+    pub key: String,
+    pub name: String,
+    /// Everyday names when `name` is a particular kind of the thing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
+    /// As the recipe writes it. Empty for an imported line, whose text is `role`.
+    #[serde(default)]
+    pub qty: String,
+    #[serde(default)]
+    pub role: String,
+    /// How many times `qty` is needed.
+    pub times: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Contribution {
+    pub recipe: NodeId,
+    pub name: String,
+    pub batches: f64,
+    pub lines: Vec<Line>,
+}
+
+pub fn contribution(st: &State, p: &Profile, line: &ShopLine) -> Result<Contribution, String> {
+    let tree = Resolver::new(st, p).resolve_root(&line.recipe)?;
+    let mut walk = Walk { st, sums: BTreeMap::new() };
+    let mut listed = Listed { recipe: line.recipe.clone(), name: tree.name.clone(), batches: line.batches, yields: tree.yields.clone(), sources: vec![], variations: vec![], added_steps: vec![], assumptions: vec![] };
+    walk.recipe(&tree, line.batches, &mut listed);
+    let lines = walk
+        .sums
+        .into_iter()
+        .flat_map(|(key, s)| {
+            let (name, package) = (s.name, s.package);
+            s.uses.into_iter().map(move |u| Line { key: key.clone(), name: name.clone(), also: u.also, qty: u.qty, role: u.role, times: u.times, package: package.clone() })
+        })
+        .collect();
+    Ok(Contribution { recipe: line.recipe.clone(), name: tree.name, batches: line.batches, lines })
 }
 
 // ---------- the walk ----------
@@ -472,12 +522,16 @@ impl Walk<'_> {
             None => (parse_qty(&s.qty), s.concept.clone(), self.name_of(&s.concept)),
         };
         let package = child.and_then(|c| c.facts.get("package")).and_then(|v| v.as_str()).map(str::to_string);
+        let also: Vec<String> = match child.and_then(|c| self.st.revs.get(&c.rev)).map(|r| &r.body) {
+            Some(Body::Item(i)) => i.implements.iter().map(|c| self.name_of(c)).filter(|g| *g != name).collect(),
+            _ => vec![],
+        };
         let sum = self.sums.entry(key).or_default();
         sum.name = name;
         sum.package = sum.package.take().or(package);
         sum.needs_choice |= s.needs_choice;
         sum.add(amount, &s.qty, times);
-        sum.uses.push(Use { recipe: recipe.to_string(), role: s.role.clone(), qty: s.qty.clone(), times });
+        sum.uses.push(Use { also, recipe: recipe.to_string(), role: s.role.clone(), qty: s.qty.clone(), times });
     }
 }
 

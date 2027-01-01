@@ -8,3 +8,21 @@ description = "Fondue core: event-sourced recipe graph, resolution and projectio
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# One per feature flag (src/flags.rs): what is compiled in. Mirrors each flag's
+# dependencies. `meal_planning`, `pantry` and `prices` are not built yet.
+[features]
+default = ["recipes", "cook", "shopping_list", "trip", "scanner", "price_entry", "history", "receipts", "catch_up", "product_lookup"]
+recipes = []
+cook = ["recipes"]
+shopping_list = []
+trip = ["shopping_list"]
+scanner = ["trip"]
+price_entry = ["trip"]
+history = ["trip"]
+receipts = ["history"]
+catch_up = ["scanner"]
+product_lookup = ["scanner"]
+meal_planning = ["recipes", "shopping_list"]
+pantry = ["shopping_list"]
+prices = ["history"]

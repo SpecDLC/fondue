@@ -1,0 +1,31 @@
+/* ---- the household app: trip, scanner, sync ---- */
+#nav a[hidden], #sync-chip[hidden] { display: none; }
+#sync-chip { font: 600 13px var(--body); border: 1px solid var(--ink); padding: 4px 8px; display: inline-flex; gap: var(--space-2); align-items: center; }
+#app-more { display: flex; flex-direction: column; gap: var(--flow); }
+.flags { list-style: none; margin: 0; padding: 0; }
+.flags li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; border-bottom: 1px solid var(--soft); }
+.trip-store { margin-top: var(--space-2); }
+.gr-items li.trip-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: start; }
+.row-x { min-width: var(--target); border-color: var(--rule) !important; }
+.gr-items .trip-row > label:not(.trip-price) { grid-template-columns: 22px 64px minmax(0, 1fr); }
+.gr-items label.trip-price { grid-column: 1 / -1; display: flex; gap: var(--space-2); align-items: center; justify-content: flex-end; font-size: var(--meta-size); min-height: var(--target); cursor: text; }
+.gr-items label.trip-price input { width: 7rem; height: auto; margin: 0; font: 700 15px var(--mono); }
+.trip-add { display: flex; gap: var(--space-2); }
+.trip-add input { flex: 1 1 auto; min-width: 0; }
+.gone { justify-content: space-between; border-bottom: 1px solid var(--soft); }
+.trip-scan { display: flex; gap: var(--space-2); }
+.trip-scan .act { flex: 1 1 0; font-size: 1.0625rem; }
+.wide { width: 100%; }
+dialog#trip-sheet { width: min(40rem, 100%); max-width: 100%; max-height: 92vh; max-height: 92dvh; margin: auto auto 0; padding: var(--space-3) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom)); border: 0; border-top: 3px solid var(--ink); background: var(--panel); color: var(--ink); box-sizing: border-box; overflow-y: auto; }
+dialog#trip-sheet[open] { display: flex; flex-direction: column; gap: var(--space-2); }
+dialog#trip-sheet::backdrop { background: rgb(0 0 0 / .45); }
+dialog#trip-sheet > * { flex: 0 0 auto; }
+dialog#trip-sheet p { margin: 0; }
+dialog#trip-sheet .note { display: block; }
+.sheet-form { display: flex; flex-direction: column; gap: var(--space-2); }
+#trip-video, #sh-cap-video { width: 100%; max-height: 45vh; background: #000; object-fit: cover; }
+.shot { max-width: 45%; max-height: 140px; }
+.log { border-bottom: 1px solid var(--soft); padding: var(--row-space) 0; }
+#trip-toast { position: fixed; left: var(--space-3); right: var(--space-3); bottom: calc(var(--space-3) + env(safe-area-inset-bottom)); z-index: 20; display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); background: var(--panel); border: 2px solid var(--ink); }
+#trip-toast[hidden] { display: none; }
+@media print { body[data-print="grocery"] :is(#sync-chip, #trip-toast, #trip-sheet, .trip-store) { display: none !important; } }

@@ -31,8 +31,8 @@ fn time(step: &str, mins: f64) -> Value {
 fn times(e: &mut Engine) -> Vec<f64> {
     ok(e, json!({"op": "times", "node": BALLS})).as_array().unwrap().iter().map(|t| t["mins"].as_f64().unwrap()).collect()
 }
-fn append(e: &mut Engine, event: Value) -> u64 {
-    ok(e, json!({"op": "append", "event": event}))["seq"].as_u64().unwrap()
+fn append(e: &mut Engine, event: Value) -> Value {
+    ok(e, json!({"op": "append", "event": event}))["id"].clone()
 }
 
 #[test]
@@ -72,9 +72,9 @@ fn recorded_times_are_kept_per_step_and_can_be_taken_back() {
     let seq = append(&mut e, time(&roll, 40.0));
     append(&mut e, time("", 55.0));
     assert_eq!(times(&mut e), [14.0, 40.0, 55.0]);
-    append(&mut e, json!({"type": "edit", "by": "patrick", "text": "Recorded 40 min", "undo": [{"type": "retract", "seq": seq, "by": "patrick"}]}));
+    append(&mut e, json!({"type": "edit", "by": "patrick", "text": "Recorded 40 min", "undo": [{"type": "retract", "retracts": seq, "by": "patrick"}]}));
     let edits = ok(&mut e, json!({"op": "edits"}));
-    append(&mut e, json!({"type": "undo", "undoes": edits[0]["seq"], "by": "patrick"}));
+    append(&mut e, json!({"type": "undo", "undoes": edits[0]["id"], "by": "patrick"}));
     assert_eq!(times(&mut e), [14.0, 55.0]);
     // Recording a time changes no rating.
     assert_eq!(tree(&mut e, BALLS)["outcome_n"], 0);
