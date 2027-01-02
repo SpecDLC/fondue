@@ -35,6 +35,7 @@
   --flow: var(--space-3);
   --highlight-time: 600ms;
   --cue-weight: 400;
+  --focus-on-fill: var(--bg);
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
