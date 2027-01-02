@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- WebMCP origin trial: Patrick pastes the registered token into content="". Do not invent one. -->
 <meta http-equiv="origin-trial" content="">
-<title>Fondue Prototype</title>
+<title>Fondue</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap">
 <style>
@@ -51,7 +51,7 @@
     <div id="app-more" hidden></div>
     <details id="privacy-box" class="privacy">
       <summary class="note">Privacy: what this page keeps and measures</summary>
-      <p class="note" id="privacy" style="margin:8px 0 0;max-width:75ch">Signed out, recipes, choices and the cooking times you record stay in this browser. Signed in, your household data (recipes, lists, trips and cooking) syncs to Fondue's private storage on Cloudflare, so it survives a cleared browser and reaches your other phones. The only server-side measurement is Cloudflare Web Analytics, and it is there to improve the product. A review saw the beacon send the page path, referrer, browser and OS, country, and page-load timings. Cloudflare says Web Analytics uses no cookies or localStorage for tracking and does not fingerprint visitors. A visitor who wants no analytics can run <span class="mono">./build.sh</span> and open the self-contained page locally. Cloudflare does not add the beacon there. Fonts still load from the font host unless they are self-hosted.</p>
+      <p class="note" id="privacy" style="margin:8px 0 0;max-width:75ch">Signed out, recipes, choices and the cooking times you record stay in this browser. Signed in, your household data (recipes, lists, trips and cooking) syncs to Fondue's private storage on Cloudflare, so it survives a cleared browser and reaches your other phones. The only server-side measurement is Cloudflare Web Analytics, and it is there to improve the product. A review saw the beacon send the page path, referrer, browser and OS, country, and page-load timings. Cloudflare says Web Analytics uses no cookies or localStorage for tracking and does not fingerprint visitors. A visitor who wants no analytics can run <span class="mono">./build.sh</span> and open the self-contained page locally. Cloudflare does not add the beacon there. Fonts still load from the font host unless they are self-hosted. <strong>Barcode lookups.</strong> When you scan a barcode your household hasn't seen before, Fondue sends only that number to Open Food Facts (openfoodfacts.org) to find the product's name. Your list, recipes and account aren't sent with it. You can turn lookups off under Features.</p>
     </details>
   </div>
   <div id="sec-pantry" data-planned="pantry" hidden></div>
@@ -116,7 +116,7 @@
   <div id="sec-engine" hidden>
     <section aria-labelledby="h-hood">
       <h2 id="h-hood">Under the hood</h2>
-      <p class="note" style="margin:0;max-width:75ch">Fondue prototype 0.3 · Rust → WASM · event-sourced. One recipe graph, replayed from an event log inside your browser. Change the canon or the contract dial and watch the sheet, the lockfile and the log respond. Signed out, recipes, choices and the cooking times you record stay in this browser; signed in, household data syncs to Fondue's private storage on Cloudflare. <a href="#more" data-privacy>Privacy</a></p>
+      <p class="note" style="margin:0;max-width:75ch">Fondue 0.3 · Rust → WASM · event-sourced. One recipe graph, replayed from an event log inside your browser. Change the canon or the contract dial and watch the sheet, the lockfile and the log respond. Signed out, recipes, choices and the cooking times you record stay in this browser; signed in, household data syncs to Fondue's private storage on Cloudflare. <a href="#more" data-privacy>Privacy</a></p>
       <div class="stats" aria-live="polite">
         <div><span class="cap">Events</span><b id="s-events">–</b></div>
         <div><span class="cap">Revisions</span><b id="s-revs">–</b></div>
