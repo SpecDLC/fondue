@@ -324,7 +324,7 @@ function renderNode(n, ctx) {
       const via = viaText(s.via);
       h += `<div class="slot${s.dropped ? " dropped" : ""}"><span class="qty">${esc(s.qty)}</span><div class="what">
         <span>${c ? `<b>${esc(c.name)}</b>` : `<i>pick one</i>`}</span>
-        <span class="note">${esc(s.role)}${via ? " · " + via : ""}</span>
+        <span class="note">${esc(s.role)}${via ? " · " + esc(via) : ""}</span>
         ${s.substituted ? `<span class="sub">Your swap</span>` : ""}
         ${s.dropped ? `<span class="badge">left out</span>` : (c ? checkBadge(s.check, nameOf(s.concept)) : "")}
         ${s.blocked.length ? `<span class="note st-blocked">${esc(s.blocked.map((x) => notUsed(x, s.concept)).join("; "))}</span>` : ""}</div>`;
@@ -641,7 +641,9 @@ const acts = {
     // The engine converts a schema.org Recipe into the commit events import appends.
     const recipe = input;
     const before = sess();
-    const r = call({ op: "import", recipe, cook: COOK });
+    const r = call({ op: "import", recipe, cook: COOK, id: uid() });
+    /* The import appends its own events. The household log takes them here, ahead of the ones below that name the recipe. */
+    if (APP) for (const event of r.stored) HOUSE.appended({ event });
     const after = clone(before); after.recipe = r.node; after.retired = before.retired.filter((x) => x !== r.node);
     const restore = clone(before);
     if (!r.prev_rev) restore.retired = [...new Set([...before.retired, r.node])];
@@ -747,20 +749,28 @@ const acts = {
   },
   /* Put a recipe on the grocery list at this many batches. 0 takes it off. */
   shop(input) {
-    const node = nodeId(input.id), batches = input.batches ?? 1;
+    let node = nodeId(input.id);
+    const batches = input.batches ?? 1;
     if (typeof batches !== "number" || !(batches >= 0 && batches <= 100)) throw new Error("batches: must be a number from 0 (take it off) to 100");
-    const list = call({ op: "shop", cook: COOK });
+    const list = shopNow();
+    if (APP && list.some((l) => l.recipe === input.id)) node = input.id;   /* a recipe sent from elsewhere may have any id */
     const had = list.find((l) => l.recipe === node);
     if (batches === 0 && !had) throw new Error("id: " + node + " is not on the grocery list");
+    const outside = APP && had && !call({ op: "catalog" }).some((c) => c.node === node);
+    if (outside && batches > 0) throw new Error(had.name + " came from outside Fondue, so its batches can't be changed here.");
     if (batches > 0) treeOf(node);
     const next = batches === 0 ? list.filter((l) => l.recipe !== node)
       : had ? list.map((l) => (l.recipe === node ? { recipe: node, batches } : l))
       : [...list, { recipe: node, batches }];
     const data = { id: node, batches, recipes: next.length };
-    if (had && had.batches === batches) return { data };
+    if (had && had.batches === batches && !had.partial) return { data };
+    const name = outside ? had.name : nameOf(node);
+    const what = name + (batches === 1 ? "" : " ×" + fmtNum(batches));
+    const sentence = batches === 0 ? "Took " + name + " off the grocery list"
+      : had && had.batches === batches ? "Added " + what + " to the grocery list again"
+      : had ? "Changed the grocery list to " + what : "Added " + what + " to the grocery list";
+    if (APP) return { data, sentence, undo: [{ type: "retract", retracts: shareRecipe(node, batches, list), by: COOK }] };
     rawAppend({ type: "shop", cook: COOK, list: next });
-    const what = nameOf(node) + (batches === 1 ? "" : " ×" + fmtNum(batches));
-    const sentence = batches === 0 ? "Took " + nameOf(node) + " off the grocery list" : had ? "Changed the grocery list to " + what : "Added " + what + " to the grocery list";
     return { data, sentence, undo: [{ type: "shop", cook: COOK, list }] };
   },
   /* How long a step, or the whole recipe, really took. Estimates are checked against these. */
@@ -814,6 +824,15 @@ const acts = {
     return { sentence: what, undo: [{ type: "pref", cook: COOK, set: prev }] };
   },
 };
+/* One event per recipe on the shared list, so another phone's change to a different recipe stands. Returns its id. */
+function shareRecipe(recipe, batches, list) {
+  if (batches === 0) return HOUSE.emit({ type: "drop_recipe", recipe });
+  if (list.length >= 50 && !list.some((l) => l.recipe === recipe)) throw new Error("The grocery list holds at most 50 recipes.");
+  const body = { type: "recipe", ...call({ op: "contribution", cook: COOK, recipe, batches }), again: true };
+  /* The server refuses very large events. Phones work a known recipe's lines out themselves, so an oversized copy goes without them. */
+  if (new TextEncoder().encode(JSON.stringify(body)).length > 60000) body.lines = [];
+  return HOUSE.emit(body);
+}
 /* Every edit, by hand or by an agent, is recorded in the log with the events that put it back. */
 function record(by, res) {
   if (!res || !res.sentence) return null;
@@ -838,6 +857,7 @@ const STRIP_MAX = 20;
 function stripLines() {
   let edits = [];
   try { edits = call({ op: "edits" }); } catch (e) {}
+  if (APP) for (const x of edits) if (HOUSE.view().stale.includes(x.id)) { x.stale = true; x.reason = listChanged(x.text); }
   const lines = edits.slice(-STRIP_MAX).reverse().map((x) => ({ key: x.id, seq: x.seq, text: (x.by === "agent" ? "" : "You: ") + x.text, done: x.undone, can: x.can_undo, stale: x.stale, reason: x.reason }));
   const r = resetBackup();
   if (r) lines.unshift({ key: "reset", text: "Put everything back to the start", done: false, can: true, stale: call({ op: "events" }).length !== r.seedLen, reason: "The reset can't be undone: there are changes since." });
@@ -941,8 +961,14 @@ function wireShell() {
   $("hood-lines").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-undo]"); if (b) undoLine(b.dataset.undo); });
   new ResizeObserver(() => document.documentElement.style.setProperty("--dock-h", ($("agent").open ? 0 : $("dock").offsetHeight) + "px")).observe($("dock"));
 }
+const listChanged = (what) => '"' + what + '" can\'t be undone: your grocery list has changed since. Nothing was changed.';
 function undoLine(key) {
   if (key === "reset") return undoReset();
+  if (APP && HOUSE.view().stale.includes(key)) {
+    ui.msg = listChanged(call({ op: "edits" }).find((x) => x.id === key)?.text || "That change");
+    toast(ui.msg, true);
+    return render();
+  }
   try { rawAppend({ type: "undo", undoes: key, by: COOK }); ui.msg = ""; refreshNames(); closeCook(); }
   catch (e) { ui.msg = e.message; toast(e.message, true); }   /* a stale or repeated Undo is refused by the engine, in plain words */
   render();
@@ -1192,7 +1218,16 @@ function setTicks(t) { ticksHeld = t; try { localStorage.setItem(TICKS_STORED_AS
 const signature = (i) => i.amount + "|" + (i.buy ? i.buy.text : "");
 const isTicked = (i) => ticks()[i.key] === signature(i);
 const fmtNum = (n) => String(Math.round(n * 100) / 100);
-const groceryNow = () => call({ op: "grocery", cook: COOK });
+const shopNow = () => (APP ? HOUSE.view().shop : call({ op: "shop", cook: COOK }));
+function groceryNow() {
+  if (!APP) return call({ op: "grocery", cook: COOK });
+  const list = shopNow().map(({ recipe, batches }) => ({ recipe, batches }));
+  const g = call({ op: "grocery", cook: COOK, list });
+  if (!g.problems.length) return g;
+  /* A recipe sent from elsewhere is unknown here; the shared list shows the lines it came with. */
+  const known = new Set(call({ op: "catalog" }).map((c) => c.node));
+  return call({ op: "grocery", cook: COOK, list: list.filter((l) => known.has(l.recipe)) });
+}
 const safeHtmlLinks = (t) => esc(t).replace(/https:\/\/[^\s<"]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
 /* "48 sausage balls" or "4" can be asked for by count. "4–6" cannot. */
 function yieldCount(yields) {
@@ -1228,7 +1263,7 @@ function groceryText(g) {
 }
 /* Recipes: how many batches of the open recipe go on the list. Opening a recipe never adds it. */
 function addCard(tree) {
-  const list = call({ op: "shop", cook: COOK });
+  const list = shopNow();
   const on = list.find((l) => l.recipe === tree.node);
   const b = ui.batches[tree.node] ?? (on ? on.batches : 1);
   const y = yieldCount(tree.yields);

@@ -571,6 +571,10 @@ impl State {
                 // Apply the undo events on a scratch copy; keep the projection, not their log entries.
                 let mut next = self.clone();
                 for u in undo {
+                    // A change to the shared list is kept outside this log: the household fold takes it back.
+                    if matches!(&u, Event::Retract { retracts, .. } if self.position(retracts).is_none()) {
+                        continue;
+                    }
                     next.apply(u).map_err(|e| format!("This can't be undone: {}. Nothing was changed.", e))?;
                 }
                 next.log.truncate(seq);
