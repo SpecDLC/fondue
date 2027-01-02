@@ -456,6 +456,8 @@ pub struct Line {
 pub struct Contribution {
     pub recipe: NodeId,
     pub name: String,
+    /// The revision these lines were worked out from.
+    pub rev: String,
     pub batches: f64,
     pub lines: Vec<Line>,
 }
@@ -473,7 +475,7 @@ pub fn contribution(st: &State, p: &Profile, line: &ShopLine) -> Result<Contribu
             s.uses.into_iter().map(move |u| Line { key: key.clone(), name: name.clone(), also: u.also, qty: u.qty, role: u.role, times: u.times, package: package.clone() })
         })
         .collect();
-    Ok(Contribution { recipe: line.recipe.clone(), name: tree.name, batches: line.batches, lines })
+    Ok(Contribution { recipe: line.recipe.clone(), name: tree.name, rev: tree.rev, batches: line.batches, lines })
 }
 
 // ---------- the walk ----------

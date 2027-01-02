@@ -3,18 +3,25 @@
 const HOUSE = (() => {
   const web = /^https?:$/.test(location.protocol);
   const rows = new Map();   /* id -> { id, ts, body } */
-  let box = null, signedIn = false, version = 0, cached = null, cachedAt = "", sync = { state: "idle", pending: 0, stuck: 0, held: 0 };
+  let box = null, signedIn = false, version = 0, cached = null, cachedAt = "", sync = { state: "idle", pending: 0, stuck: 0, held: 0, rejected: 0, volatile: false };
   const signedCookie = () => web && document.cookie.split("; ").includes("fondue_household=1");
   /* `edit` is both the list's new amount and the recipe log's record of an edit: the list's names a row. */
   const RECIPE_TYPES = new Set(["commit", "head", "canon", "profile", "pref", "cook_log", "publish", "session", "shop", "time_log", "label", "retract", "edit", "undo", "reset", "unreset"]);
   const isRecipe = (b) => RECIPE_TYPES.has(b.type) && !(b.type === "edit" && b.key !== undefined);
   const envelopes = () => [...rows.values()];
-  const complain = (e) => toast("This change is on screen but could not be saved on this phone: " + e.message, true);
+  let unsaved = false;   /* a write failed in this visit */
+  const complain = (e) => { toast("This change is on screen but could not be saved on this phone: " + e.message, true); unsaved = true; drawSync(); };
 
   /* The list, trip, scans and flags, folded by the engine. */
   function view(code) {
     const at = version + "|" + (code || "");
-    if (at !== cachedAt) { cached = call({ op: "household", cook: COOK, events: envelopes(), code: code || null }); cachedAt = at; }
+    if (at !== cachedAt) {
+      const fold = (events) => call({ op: "household", cook: COOK, events, code: code || null });
+      /* The engine sets bad events aside one by one. Should it ever fail anyway, the app still has to open. */
+      try { cached = fold(envelopes()); }
+      catch (e) { cached = { ...fold([]), unreadable: [...rows.keys()] }; }
+      cachedAt = at;
+    }
     return cached;
   }
 
@@ -43,7 +50,9 @@ const HOUSE = (() => {
     rows.set(id, { id, ts, body }); version++;
     persist(body, id, ts);
   }
-  function emit(body, id = uid()) { if (!rows.has(id)) add(body, id, box.tick()); return id; }
+  /* Half an emoji would make the event unreadable everywhere. */
+  const whole = (body) => JSON.parse(JSON.stringify(body), (k, v) => (typeof v === "string" ? v.replace(/\p{Cs}/gu, "\uFFFD") : v));
+  function emit(body, id = uid()) { if (!rows.has(id)) add(whole(body), id, box.tick()); return id; }
   /* Every event the recipe log takes also goes in the household log, under the same id. */
   function appended(r) {
     version++;
@@ -88,7 +97,7 @@ const HOUSE = (() => {
   /* Recipe changes this browser made before it kept a household log. */
   function adopt() {
     const log = call({ op: "events" }).slice(JSON.parse(seedJson).length), first = !rows.size;
-    log.forEach((e, i) => { const { id, ...body } = e; if (!rows.has(id)) add(body, id, first ? i + 1 : box.tick()); });
+    log.forEach((e, i) => { const { id, ...body } = e; if (!rows.has(id)) add(body, id, first ? Outbox.dated(i + 1) : box.tick()); });
   }
   /* Ticks used to be marks beside the log. Each one that still matches its line goes in the cart. */
   function migrateTicks() {
@@ -115,6 +124,60 @@ const HOUSE = (() => {
     retrying: () => "Saving…",
     sending: () => "Saving…",
   };
+  const heldWords = (n) => (n === 1 ? "1 change was made on this phone before you signed in." : n + " changes were made on this phone before you signed in.");
+  const refusedWords = (n) => (n === 1 ? "1 change was refused by the household and is not shared" : n + " changes were refused by the household and are not shared");
+
+  /* Refused changes, read again only when their number changes. Dismissed ones are remembered by id. */
+  const SEEN = "fondue.rejected.seen";
+  let refused = [], refusedCount = 0, seen = new Set(), noticeHtml = "";
+  try { seen = new Set(JSON.parse(localStorage.getItem(SEEN) || "[]")); } catch (e) {}
+  function readRefused() {
+    if (sync.rejected === refusedCount) return;
+    const count = (refusedCount = sync.rejected);
+    box.rejected().then((list) => { if (count === refusedCount) { refused = list; drawSync(); } }).catch(complain);
+  }
+  const unseen = () => refused.filter((r) => !seen.has(r.id));
+  function dismissRefused() {
+    for (const r of refused) seen.add(r.id);
+    try { localStorage.setItem(SEEN, JSON.stringify([...seen])); } catch (e) {}
+    drawSync();
+  }
+  /* Every refusal counts, whatever its reason. A list item or product carries its name; a recipe change
+     carries it one level down. */
+  function refusedName({ body }) {
+    const name = body?.name ?? body?.body?.name;
+    const chars = typeof name === "string" ? Array.from(name.trim().slice(0, 122)) : [];
+    return chars.length > 60 ? chars.slice(0, 60).join("") + "…" : chars.join("");
+  }
+
+  function drawNotice() {
+    const notice = $("list-notice");
+    if (!notice) return;
+    const parts = [];
+    if (sync.volatile || unsaved) parts.push(esc("This browser can't keep changes. They will be lost when you close it."));
+    if (signedIn && sync.held) parts.push(`${esc(heldWords(sync.held))} <button type="button" class="act" data-house="release">Add them to the household</button>`);
+    const fresh = unseen();
+    if (fresh.length) {
+      const names = [...new Set(fresh.map(refusedName).filter(Boolean))].slice(0, 3);
+      parts.push(`${esc(refusedWords(fresh.length) + (names.length ? ": " + names.join(", ") : "") + ".")} <button type="button" class="act" data-house="dismiss">Dismiss</button>`);
+    }
+    const html = parts.map((p) => `<div class="ck-row">${p}</div>`).join("");
+    if (html !== noticeHtml) notice.innerHTML = noticeHtml = html;
+    notice.hidden = !html;
+  }
+
+  const refusedLine = () => { const n = unseen().length; return n ? refusedWords(n) + "." : ""; };
+
+  /* What the More screen says. Refused changes are counted whatever else is going on, offline too. */
+  function lineWords(busy) {
+    const fresh = esc(refusedLine());
+    if (busy) return fresh ? busy + " · " + fresh : busy;
+    const parts = [];
+    if (sync.held) parts.push(esc(sync.held === 1 ? "1 change is only on this phone." : sync.held + " changes are only on this phone."));
+    if (fresh) parts.push(fresh);
+    return parts.length ? parts.join(" ") : "Everything on this phone is saved to your household.";
+  }
+
   function drawSync(next) {
     if (next) sync = next;
     const chip = $("sync-chip");
@@ -123,12 +186,16 @@ const HOUSE = (() => {
     if (chip.innerHTML !== words) chip.innerHTML = words;
     chip.hidden = !words;
     const line = $("sync-line");
-    if (line) line.innerHTML = words || (sync.pending ? "Saving…" : "Everything on this phone is saved to your household.");
+    if (line) line.innerHTML = lineWords(words || (sync.pending ? "Saving…" : ""));
+    const alone = $("refused-line");
+    if (alone) { alone.textContent = refusedLine(); alone.hidden = !alone.textContent; }
     const held = $("held-box");
     if (held) {
       held.hidden = !(signedIn && sync.held);
-      held.querySelector("span").textContent = sync.held === 1 ? "1 change was made on this phone before you signed in." : sync.held + " changes were made on this phone before you signed in.";
+      held.querySelector("span").textContent = heldWords(sync.held);
     }
+    readRefused();
+    drawNotice();
   }
 
   /* The More screen: household, features, bringing a list in. */
@@ -137,9 +204,13 @@ const HOUSE = (() => {
       : !signedIn ? `<p class="note">Signed out: everything stays on this phone.</p><a class="act" href="account">Sign in to your household</a>`
       : `<p class="note" id="sync-line" role="status"></p>
          <div class="gr-note" id="held-box" hidden><span></span> <button type="button" class="act" data-house="release">Add them to the household</button></div>`;
+    /* Signed in, #sync-line carries the count of refused changes. */
+    const alone = web && signedIn ? "" : `<p class="note" id="refused-line" role="status" hidden></p>`;
     const flags = view().flags.filter((f) => f.compiled_in);
     const byId = new Map(flags.map((f) => [f.id, f.label]));
-    return `<h2>Household</h2>${house}
+    const lost = view().unreadable.length;
+    const damaged = (lost ? `<p class="note" role="status" id="unreadable-line">${lost === 1 ? "1 entry" : lost + " entries"} in the household log could not be read and ${lost === 1 ? "is" : "are"} left out.</p>` : "");
+    return `<h2>Household</h2>${house}${alone}${damaged}
       <h2>Bring in a list or receipts</h2>
       <label class="field"><span class="cap">A trip list or receipt file</span><input type="file" id="import-file" accept=".json,application/json"></label>
       <p class="note" id="import-note" role="status"></p>
@@ -169,13 +240,19 @@ const HOUSE = (() => {
     if (web && "serviceWorker" in navigator && document.querySelector('meta[name="fondue-app"]')) navigator.serviceWorker.register("sw.js").catch(() => {});
     const privacy = document.createElement("p");
     privacy.className = "note"; privacy.style.cssText = "margin:8px 0 0;max-width:75ch";
-    privacy.textContent = "If you sign in to a household, your list, trip, scans, photos and recipe changes are also stored in your household's private store on Cloudflare, where the people in your household and whoever runs the account can read them. Signed out, none of that is sent.";
+    privacy.textContent = "If you sign in to a household, your list, trip, scans, photos and recipe changes are also stored in your household's private store on Cloudflare, where the people in your household and whoever runs the account can read them. A barcode your household does not know yet is sent, as the number alone, to Open Food Facts to find its name; you can switch that off under Features. Signed out, none of that is sent.";
     $("privacy-box").append(privacy);
+    const notice = document.createElement("div");
+    notice.id = "list-notice"; notice.className = "gr-note gr-screen"; notice.setAttribute("role", "status"); notice.hidden = true;
+    notice.style.cssText = "display:flex;flex-direction:column;gap:8px;box-sizing:border-box;max-width:52rem;width:100%;align-self:center";
+    $("ls-pane").before(notice);
+    drawSync(box.status());
     document.addEventListener("click", (ev) => {
       const b = ev.target.closest("button[data-house]");
       if (!b) return;
       if (b.dataset.house === "retry") box.retry().catch(complain);
       else if (b.dataset.house === "release") box.release().catch(complain);
+      else if (b.dataset.house === "dismiss") dismissRefused();
     });
     $("app-more").addEventListener("change", (ev) => {
       if (ev.target.id === "import-file") {
