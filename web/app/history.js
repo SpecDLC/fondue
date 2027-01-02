@@ -180,3 +180,93 @@ const IMPORT = (() => {
   }
   return { run };
 })();
+
+/* ===== a copy of the household's data, to keep =====
+   Read only when a button is pressed. Nothing is kept afterwards, and leaving the screen clears what was shown. */
+const LOGCOPY = (() => {
+  const urls = new Set();   /* object URLs not yet revoked */
+  let visit = 0;            /* goes up on leaving, so a slow copy cannot write to a screen already left */
+
+  const say = (words) => { $("log-copy-status").textContent = words; };
+  const textBox = () => $("log-copy").querySelector("textarea");
+  const revoke = (url) => { URL.revokeObjectURL(url); urls.delete(url); };
+
+  /* The whole log as it stands, or null when there is nothing in it. */
+  function read(now) {
+    const events = HOUSE.events();
+    if (!events.length) return null;
+    const seed = JSON.parse(seedJson);
+    return JSON.stringify({
+      format: "fondue-household-log", version: 1, exported_at: now.toISOString(),
+      seed: { id: call({ op: "seed_id", events: seed }), len: seed.length },
+      count: events.length, events,
+    }, null, 2);
+  }
+
+  function download(text, now) {
+    const two = (n) => String(n).padStart(2, "0");
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    urls.add(url);
+    setTimeout(revoke, 5000, url);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `fondue-data-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}.json`;   /* the day on this phone's clock */
+    $("log-copy").append(link);
+    try { link.click(); } finally { link.remove(); }
+    say("Your data is downloading as " + link.download + ".");
+  }
+
+  async function copy(text) {
+    const at = visit;
+    let copied = true;
+    try { await navigator.clipboard.writeText(text); } catch (e) { copied = false; }
+    if (at !== visit) return;
+    let box = textBox();
+    if (copied) { if (box) box.remove(); say("Copied."); return; }
+    if (!box) {
+      box = document.createElement("textarea");
+      box.className = "gr-copy"; box.readOnly = true; box.rows = 10;
+      box.setAttribute("aria-label", "Your data as text");
+      $("log-copy").append(box);
+    }
+    box.value = text;
+    box.focus(); box.select();
+    say("This browser would not copy it. The text is in the box, selected, for you to copy.");
+  }
+
+  async function press(act) {
+    try {
+      const now = new Date(), text = read(now);
+      if (text === null) say("There is nothing to save yet.");
+      else await act(text, now);
+    } catch (e) { say("Your data could not be saved. Please try again."); }
+  }
+
+  function leave() {
+    visit++;
+    for (const url of urls) revoke(url);
+    const box = textBox();
+    if (box) box.remove();
+    say("");
+  }
+
+  /* Beside #app-more, not in it: that panel is redrawn whole. */
+  function mount() {
+    const section = document.createElement("section");
+    section.id = "log-copy";
+    section.innerHTML = `<h2>Keep a copy of your data</h2>
+      <p class="note">The file holds the recipes, lists, trips, prices and scans on this device, including anything not yet synced.</p>
+      <p class="note">Photos and changes the household refused are left out, and Fondue can't load the file back in yet.</p>
+      <div class="ck-row"><button type="button" class="act" id="log-copy-download">Download my data</button>
+        <button type="button" class="act" id="log-copy-text">Copy as text</button></div>
+      <p class="note" id="log-copy-status" role="status"></p>`;
+    $("app-more").after(section);
+    $("log-copy-download").onclick = () => press(download);
+    $("log-copy-text").onclick = () => press(copy);
+    window.addEventListener("hashchange", leave);
+    window.addEventListener("pagehide", leave);
+  }
+
+  /* This script also starts the app, so a failure here must stop here. */
+  try { mount(); } catch (e) { console.warn("Keep a copy of your data is unavailable: " + e.message); }
+})();

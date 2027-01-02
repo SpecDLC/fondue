@@ -45,7 +45,12 @@ const TRIP = (() => {
       (checkable ? details(r).map((l) => `<span class="note">${esc(l)}</span>`).join("") : "") +
       (forLine(r) ? `<span class="note">${esc(forLine(r))}</span>` : "");
     const body = `<span class="q">${esc(amountOf(r))}</span><span class="what"><b>${esc(r.name)}</b>${notes}</span>`;
-    if (!checkable) return `<li class="${on ? "done" : ""}" data-item="${esc(r.key)}"><div class="gr-line"><span class="mark" aria-hidden="true">${on ? "✓" : ""}</span>${body}${on ? `<span class="sr">ticked</span>` : ""}</div></li>`;
+    if (!checkable) {
+      if (on) return `<li class="done" data-item="${esc(r.key)}"><div class="gr-line"><span class="mark" aria-hidden="true">✓</span>${body}<span class="sr">ticked</span></div></li>`;
+      const mine = r.edited ? `<span class="note">${esc(r.computed ? "Your amount. Originally " + r.computed + "." : "Your amount.")}</span>` : "";
+      return `<li class="trip-row" data-item="${esc(r.key)}"><div class="gr-line"><span class="mark" aria-hidden="true"></span>${body.replace(/<\/span>$/, () => mine + "</span>")}</div>
+        <button type="button" class="act row-x gr-screen" data-line-edit="${esc(r.key)}" aria-label="Edit ${esc(r.name)}">Edit</button></li>`;
+    }
     const draft = drafts["price:" + r.key];
     const paid = r.paid && r.paid.cents ? (r.paid.cents / 100).toFixed(2) : "";
     return `<li class="trip-row${on ? " done" : ""}" data-item="${esc(r.key)}">
@@ -72,8 +77,7 @@ const TRIP = (() => {
       const here = list.rows.filter((r) => r.store === store);
       if (headed) h += `<h2 class="trip-store">${esc(storeName(store))}</h2>`;
       h += `<ul class="ck-list gr-items">${here.map((r) => rowHtml(r, info, checkable)).join("")}</ul>`;
-      if (!checkable) continue;
-      h += addForm(store, "trip");
+      if (checkable) h += addForm(store, "trip");
       const gone = list.removed.filter((r) => r.store === store);
       if (gone.length) h += `<details class="gr-screen" data-removed="${esc(store)}"${openRemoved.has(store) ? " open" : ""}><summary>Removed (${gone.length}), tap to restore</summary>
         ${gone.map((r) => `<div class="ck-row gone"><span>${esc([r.amount, r.name].filter(Boolean).join(" "))}</span><button type="button" class="act" data-trip="restore" data-key="${esc(r.key)}" aria-label="Restore ${esc(r.name)}">Restore</button></div>`).join("")}</details>`;
@@ -100,9 +104,17 @@ const TRIP = (() => {
     return rows.length ? rows.filter((r) => r.in_cart).length + " of " + rows.length + " ticked" : "";
   }
 
+  function emptyList(list) {
+    let h = EMPTY_LIST + addForm("", "list");
+    if (list.removed.length) h += rowsHtml(list, groceryNow(), false);
+    /* The way back to Undo and History after a trip that bought everything. */
+    if (flag("trip") && lastTrip()) h += `<div class="ck-row gr-screen"><a class="act" href="#trip">Go to Trip</a></div>`;
+    return h;
+  }
+
   function listPane() {
     const g = groceryNow(), onList = shopNow(), list = shopping();
-    if (!onList.length && !list.rows.length) return EMPTY_LIST + addForm("", "list");
+    if (!onList.length && !list.rows.length) return emptyList(list);
     let h = onList.length ? `<ul class="ck-list gr-on">` + onList.map((l) => { const name = l.name; return `<li><span><b>${esc(name)}</b> <span class="mono">${times(l.batches)}</span></span>
       <input type="number" class="gr-screen" data-shop="${esc(l.recipe)}" min="0.25" max="100" step="any" inputmode="decimal" value="${esc(fmtNum(l.batches))}" aria-label="Batches of ${esc(name)}">
       <button type="button" class="act" data-act="gr-remove" data-id="${esc(l.recipe)}" aria-label="Take ${esc(name)} off the list">Remove</button></li>`; }).join("") + `</ul>` : "";
@@ -193,6 +205,62 @@ const TRIP = (() => {
     const t = lastTrip();
     if (t && t.can_undo) HOUSE.emit({ type: "clear_cart", keys: [], undoes: t.id });
     render();
+  }
+
+  /* ---------- changing a line on List ---------- */
+  /* The row, if it still reads as it did when the sheet opened. Otherwise the sheet closes and nothing is written. */
+  function unchangedRow(key, opened) {
+    const r = rowBy(key);
+    if (r && !r.in_cart && r.computed === opened.computed && r.amount === opened.amount) return r;
+    closeSheet(); render();
+    toast("That line changed meanwhile, so nothing was saved.", true);
+  }
+  /* The engine keeps an edit only while `was` is what the list itself comes to. An empty `qty` goes back to that. */
+  const setAmount = (key, qty, computed) => HOUSE.emit({ type: "edit", key, qty, was: qty ? computed : "" });
+  function saveAmount(key, opened, typed) {
+    const r = unchangedRow(key, opened);
+    if (!r) return;
+    const qty = typed === r.computed ? "" : typed;
+    closeSheet();
+    if (typed === r.amount || (!qty && !r.edited)) return render();
+    const now = qty || r.computed, earlier = r.edited ? r.amount : "";
+    setAmount(key, qty, r.computed);
+    render();
+    undoToast("Changed " + r.name, () => {
+      const row = rowBy(key);
+      if (row && !row.in_cart && row.computed === r.computed && row.amount === now) setAmount(key, earlier, r.computed);
+    });
+  }
+  function removeLine(key, opened) {
+    const r = unchangedRow(key, opened);
+    if (!r) return;
+    closeSheet();
+    HOUSE.emit({ type: "remove", key });
+    render();
+    undoToast("Removed " + r.name, () => {
+      HOUSE.emit({ type: "restore", key });
+      /* Removing forgets the shopper's amount, so it is set again. */
+      const row = rowBy(key);
+      if (r.edited && row && !row.in_cart && !row.edited && row.computed === r.computed) setAmount(key, r.amount, r.computed);
+    });
+  }
+  /* The sheet is outside the redrawn screen, so a change from another phone leaves what is being typed alone. */
+  function editLine(key) {
+    const r = rowBy(key);
+    if (!r || r.in_cart) return;
+    const opened = { computed: r.computed, amount: r.amount };
+    sheet(`<div class="sheet-head"><h2>${esc(r.name)}</h2><button type="button" class="act" id="sh-close">Close</button></div>
+      ${forLine(r) ? `<p class="note">${esc(forLine(r))}</p>` : ""}
+      <form id="sh-form" class="sheet-form">
+        <label class="field"><span class="cap">Amount</span><input type="text" id="sh-amount" autocomplete="off" maxlength="50" placeholder="e.g. 2 lb" value="${esc(r.amount)}"></label>
+        <button type="submit" class="act wide primary">Save</button></form>
+      ${r.edited ? `<button type="button" class="act wide" id="sh-original">${esc(r.computed ? "Use original amount (" + r.computed + ")" : "Clear my amount")}</button>` : ""}
+      <button type="button" class="act wide" id="sh-remove">Remove from list</button>`);
+    on("sh-close", closeSheet);
+    on("sh-original", () => saveAmount(key, opened, ""));
+    on("sh-remove", () => removeLine(key, opened));
+    $("sh-form").onsubmit = (ev) => { ev.preventDefault(); saveAmount(key, opened, $("sh-amount").value.trim()); };
+    dialog().addEventListener("close", () => document.querySelector(`button[data-line-edit="${CSS.escape(key)}"]`)?.focus(), { once: true });
   }
 
   let toastTimer = 0;
@@ -544,6 +612,10 @@ const TRIP = (() => {
       addItem(name, form.dataset.add);
       render();
       document.querySelector(`[data-draft="${CSS.escape(draft)}"]`)?.focus();
+    });
+    views.addEventListener("click", (ev) => {
+      const b = ev.target.closest("button[data-line-edit]");
+      if (b) editLine(b.dataset.lineEdit);
     });
     views.addEventListener("toggle", (ev) => {
       const el = ev.target;
