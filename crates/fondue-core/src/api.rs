@@ -2,14 +2,16 @@
 //! tests both drive the engine through `Engine::call`.
 
 use crate::grocery::{contribution, grocery};
-use crate::household::Envelope;
+use crate::household::read_envelopes;
 use crate::shopping;
 use crate::model::*;
 use crate::resolve::{diff, lock, portal, Resolver};
 use crate::scan::{self, Wanted};
 use crate::state::{read_log, Event, EventId, ShopLine, State};
 use serde::Deserialize;
+use serde_json::value::RawValue;
 use serde_json::{json, Value};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 #[derive(Deserialize)]
@@ -32,7 +34,9 @@ enum Cmd {
     /// Turn a recipe into commits, atomically. Accepts Fondue JSON, a schema.org
     /// Recipe, JSON-LD that contains one Recipe, or HTML whose only Recipe is
     /// an `application/ld+json` block.
-    Import { recipe: Value, cook: String },
+    /// With `id`, the events are named `<id>-<n>`, so a device can give them
+    /// names no other event has; `stored` returns them for the household log.
+    Import { recipe: Value, cook: String, #[serde(default)] id: Option<String> },
     /// schema.org Recipe JSON-LD. One node, or every preparation and gathering
     /// on the log when `node` is omitted.
     Export { #[serde(default)] node: Option<String> },
@@ -62,15 +66,41 @@ enum Cmd {
     /// events of `saved`: their imported and saved recipes, and their `pref`, `cook_log`,
     /// `time_log`, `session`, `shop`, `edit` and `undo` events. See `rebase`.
     Rebase { seed: Vec<Value>, saved: Vec<Value>, #[serde(default)] saved_seed_len: Option<usize> },
-    /// Replace the log with `seed` plus the household's recipe events, in the
-    /// household's order. Events that do not fit are skipped and named.
-    Merge { seed: Vec<Value>, events: Vec<Envelope> },
-    /// What the household's events add up to: the grocery list, the trip's
-    /// scans, receipt corrections and feature flags. With `code`, also which
-    /// row that barcode is. Changes nothing.
-    Household { cook: String, events: Vec<Envelope>, #[serde(default)] code: Option<String> },
     /// How long cooks said one recipe's steps really took.
     Times { node: NodeId },
+}
+
+/// The two commands that carry the household log. Their events stay as text
+/// until each is parsed on its own, so they are not variants of `Cmd`.
+#[derive(Deserialize)]
+struct Op<'a> {
+    #[serde(borrow)]
+    op: Cow<'a, str>,
+}
+
+/// Replace the log with `seed` plus the household's recipe events, in the
+/// household's order. Events that do not fit are skipped and named.
+#[derive(Deserialize)]
+struct Merge<'a> {
+    seed: Vec<Value>,
+    #[serde(borrow)]
+    events: Vec<&'a RawValue>,
+}
+
+/// What the household's events add up to: the grocery list, the trip's scans,
+/// receipt corrections and feature flags. With `code`, also which row that
+/// barcode is. Changes nothing.
+#[derive(Deserialize)]
+struct Household<'a> {
+    cook: String,
+    #[serde(borrow)]
+    events: Vec<&'a RawValue>,
+    #[serde(default)]
+    code: Option<String>,
+}
+
+fn args<'a, T: Deserialize<'a>>(input: &'a str) -> Result<T, String> {
+    serde_json::from_str(input).map_err(|e| format!("bad command: {}", e))
 }
 
 #[derive(Default)]
@@ -80,9 +110,10 @@ pub struct Engine {
 
 impl Engine {
     pub fn call(&mut self, input: &str) -> String {
-        let out = match serde_json::from_str::<Cmd>(input) {
-            Ok(cmd) => self.run(cmd),
-            Err(e) => Err(format!("bad command: {}", e)),
+        let out = match args::<Op>(input).as_ref().map(|o| &*o.op) {
+            Ok("merge") => args(input).and_then(|c| self.merge(c)),
+            Ok("household") => args(input).and_then(|c| self.household(c)),
+            _ => args(input).and_then(|c| self.run(c)),
         };
         match out {
             Ok(v) => json!({ "ok": true, "data": v }).to_string(),
@@ -92,6 +123,17 @@ impl Engine {
 
     fn profile(&self, cook: &str, over: Option<Profile>) -> Profile {
         over.or_else(|| self.state.profiles.get(cook).cloned()).unwrap_or(Profile { cook: cook.into(), ..Default::default() })
+    }
+
+    fn merge(&mut self, cmd: Merge) -> Result<Value, String> {
+        let m = crate::household::merge(cmd.seed, read_envelopes(&cmd.events))?;
+        self.state = m.state;
+        Ok(json!({ "applied": m.applied, "skipped": m.skipped, "events": self.state.log.len() }))
+    }
+
+    fn household(&mut self, cmd: Household) -> Result<Value, String> {
+        let out = crate::household::project(read_envelopes(&cmd.events), &self.state, &cmd.cook, cmd.code.as_deref())?;
+        serde_json::to_value(out).map_err(|e| e.to_string())
     }
 
     fn run(&mut self, cmd: Cmd) -> Result<Value, String> {
@@ -147,7 +189,7 @@ impl Engine {
                 }
                 Ok(json!(items))
             }
-            Cmd::Import { recipe, cook } => self.import(&recipe, &cook),
+            Cmd::Import { recipe, cook, id } => self.import(&recipe, &cook, id.as_deref()),
             Cmd::Export { node } => self.export(node.as_deref()),
             Cmd::Session { cook } => Ok(serde_json::to_value(self.state.sessions.get(&cook).cloned().unwrap_or_default()).unwrap()),
             Cmd::Shop { cook } => Ok(serde_json::to_value(self.state.shops.get(&cook).cloned().unwrap_or_default()).unwrap()),
@@ -205,12 +247,6 @@ impl Engine {
                 self.state = r.state;
                 Ok(json!({ "replayed": r.replayed, "skipped": r.skipped, "events": self.state.log.len() }))
             }
-            Cmd::Merge { seed, events } => {
-                let m = crate::household::merge(seed, events)?;
-                self.state = m.state;
-                Ok(json!({ "applied": m.applied, "skipped": m.skipped, "events": self.state.log.len() }))
-            }
-            Cmd::Household { cook, events, code } => Ok(serde_json::to_value(crate::household::project(events, &self.state, &cook, code.as_deref())?).map_err(|e| e.to_string())?),
             Cmd::Times { node } => Ok(serde_json::to_value(self.state.times.iter().filter(|t| t.node == node).collect::<Vec<_>>()).unwrap()),
             Cmd::Canons {} => Ok(serde_json::to_value(&self.state.canons).unwrap()),
         }
@@ -219,7 +255,7 @@ impl Engine {
     /// Validate a recipe, build every event it needs, and apply them to a copy.
     /// Only a fully applied recipe replaces the state, so a refusal appends nothing.
     /// Errors name the bad field ("steps[2].verb: missing").
-    fn import(&mut self, recipe: &Value, cook: &str) -> Result<Value, String> {
+    fn import(&mut self, recipe: &Value, cook: &str, prefix: Option<&str>) -> Result<Value, String> {
         let native = crate::schema::normalize_import(recipe)?;
         let r = parse_recipe(&native)?;
         let node = format!("p:{}", r.id);
@@ -287,13 +323,14 @@ impl Engine {
             }
         }
         let mut next = self.state.clone();
-        for e in events.iter().cloned() {
-            next.apply(e)?;
+        for (i, e) in events.into_iter().enumerate() {
+            next.apply_as(e, prefix.map(|p| format!("{p}-{i}")))?;
         }
         let rev = next.head("main", &node).cloned().unwrap_or_default();
-        let appended = next.log.len() - self.state.log.len();
+        let had = self.state.log.len();
+        let stored: Vec<Value> = next.log[had..].iter().zip(&next.ids[had..]).map(|(e, id)| crate::state::with_id(e, id)).collect();
         self.state = next;
-        Ok(json!({ "node": node, "rev": rev, "prev_rev": prev, "created": made, "events": appended, "unchanged": same }))
+        Ok(json!({ "node": node, "rev": rev, "prev_rev": prev, "created": made, "events": stored.len(), "unchanged": same, "stored": stored }))
     }
 
     fn export(&self, node: Option<&str>) -> Result<Value, String> {

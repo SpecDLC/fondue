@@ -13,9 +13,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Where a trip is assumed to be until a price says otherwise.
-pub const DEFAULT_STORE: &str = "Costco";
-
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ListEvent {
@@ -75,9 +72,13 @@ enum ListEvent {
     Void { scan: String },
     /// The trip is over: what is in the cart has been bought. `keys` are the rows
     /// the shopper was looking at; one put in meanwhile by another phone stays.
+    /// `store` is where the trip was. What was bought is read in `household`.
     ClearCart {
         #[serde(default)]
         keys: Option<Vec<String>>,
+        /// Read loosely, so an odd value cannot keep the cart from clearing.
+        #[serde(default)]
+        store: Value,
     },
     /// This barcode is that row, from now on. No key forgets it.
     Link {
@@ -159,7 +160,9 @@ struct List {
     links: BTreeMap<String, Mark<()>>,
     bought: Vec<Bought>,
     trip: u32,
-    store: Option<String>,
+    store: String,
+    /// Where finished trips were.
+    visited: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -223,6 +226,16 @@ pub struct OnList {
     pub batches: f64,
 }
 
+/// A recipe on the list, even when none of its rows are left.
+#[derive(Clone, Debug, Serialize)]
+pub struct Listed {
+    pub recipe: String,
+    pub name: String,
+    pub batches: f64,
+    /// Some of its lines were bought or removed.
+    pub partial: bool,
+}
+
 /// What a scanned barcode is on this list.
 #[derive(Clone, Debug, Serialize)]
 pub struct Scanned {
@@ -248,7 +261,12 @@ pub struct Shopping {
     pub rows: Vec<Row>,
     pub removed: Vec<Gone>,
     pub recipes: Vec<OnList>,
+    #[serde(skip)]
+    pub(crate) listed: Vec<Listed>,
+    /// Where the last finished trip was; empty until one says. Stores on prices
+    /// are not learned: older ones were a guess.
     pub store: String,
+    /// Stores of finished trips and of rows on the list.
     pub stores: Vec<String>,
     pub trip_cents: u64,
     /// Every price in force, across trips.
@@ -544,7 +562,11 @@ impl List {
                 self.bought.iter_mut().filter(|b| b.purchase == scan).for_each(|b| b.void = true);
                 self.release(&empty);
             }
-            ListEvent::ClearCart { keys } => {
+            ListEvent::ClearCart { keys, store } => {
+                if let Some(store) = store.as_str().filter(|s| !s.is_empty()) {
+                    self.store = store.to_string();
+                    self.visited.insert(store.to_string());
+                }
                 let bought: Vec<String> = self.rows().into_iter().filter(|r| r.in_cart && keys.as_ref().is_none_or(|k| k.contains(&r.key))).map(|r| r.key).collect();
                 if bought.is_empty() {
                     return;
@@ -567,7 +589,6 @@ impl List {
                 }
             },
             ListEvent::Price { purchase, key, code, cents, store } => {
-                self.store = Some(store.clone());
                 let (key, name) = self.index().row(&key).cloned().unwrap_or_else(|| (key.clone(), String::new()));
                 match self.bought.iter_mut().find(|b| b.purchase == purchase) {
                     Some(b) => (b.key, b.name, b.cents, b.store, b.void) = (key, name, cents, store, false),
@@ -580,6 +601,11 @@ impl List {
 
 fn or_one(amount: &str) -> &str {
     if amount.is_empty() { "one" } else { amount }
+}
+
+/// Whether the list can read this event at all.
+pub(crate) fn readable(ev: &Value) -> bool {
+    ListEvent::deserialize(ev).is_ok()
 }
 
 /// Fold the log, already in its order. An event this build does not understand is
@@ -617,11 +643,11 @@ pub fn project(events: &[Value], code: Option<&str>, product: Option<&Product>) 
     });
     let listed: BTreeSet<&str> = rows.iter().flat_map(|r| r.needs.iter().map(|n| n.recipe.as_str())).collect();
     let recipes = list.recipes.iter().filter(|r| listed.contains(r.name.as_str())).map(|r| OnList { recipe: r.id.clone(), name: r.name.clone(), batches: r.batches }).collect();
+    let names = list.names();
+    let every = list.recipes.iter().map(|r| Listed { recipe: r.id.clone(), name: r.name.clone(), batches: r.batches, partial: r.lines.iter().any(|l| r.removed.contains(&List::key_of(&names, &l.key, &l.name))) }).collect();
     let removed = list.removed.iter().filter(|g| !index.has(&g.key)).map(|g| Gone { key: g.key.clone(), name: g.manual.first().map(|(_, m)| List::manual_parts(m).1).unwrap_or_else(|| g.name.clone()), amount: g.amount.clone(), store: g.store.clone() }).collect();
-    let store = list.store.clone().unwrap_or_else(|| DEFAULT_STORE.to_string());
-    let mut stores: BTreeSet<String> = list.bought.iter().map(|b| b.store.clone()).chain(rows.iter().map(|r| r.store.clone()).filter(|s| !s.is_empty())).collect();
-    stores.insert(DEFAULT_STORE.to_string());
+    let stores: BTreeSet<String> = rows.iter().map(|r| r.store.clone()).chain(list.visited.iter().cloned()).filter(|s| !s.is_empty()).collect();
     let trip_cents = rows.iter().filter(|r| r.in_cart).filter_map(|r| r.paid.as_ref()).map(|p| u64::from(p.cents)).sum();
     let prices = list.bought.iter().filter(|b| !b.void).map(|b| Price { purchase: b.purchase.clone(), cents: b.cents, store: b.store.clone() }).collect();
-    Shopping { rows, removed, recipes, store, stores: stores.into_iter().collect(), trip_cents, prices, links, scanned }
+    Shopping { rows, removed, recipes, listed: every, store: list.store, stores: stores.into_iter().collect(), trip_cents, prices, links, scanned }
 }

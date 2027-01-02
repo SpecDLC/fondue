@@ -116,7 +116,7 @@ def build(page_path, out):
     pathlib.Path(page_path).write_bytes(shell["./"])
     # The version changes with any file the worker keeps, which is what makes phones take the update.
     worker = (WEB / "app" / "sw.js").read_text(encoding="utf-8")
-    digest = hashlib.sha256(worker.encode())
+    digest = hashlib.sha256(worker.encode() + (WEB / "_headers").read_bytes())
     for name in sorted(shell):
         digest.update(name.encode() + shell[name])
     worker = worker.replace("__VERSION__", digest.hexdigest()[:12]).replace("__SHELL__", json.dumps(sorted(shell)))

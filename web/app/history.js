@@ -88,7 +88,7 @@ const HISTORY = (() => {
         line: String(e.data.receiptLine || "Receipt line"),
         price: dollars(e.data.price) + (e.data.qty > 1 ? " for " + e.data.qty : ""),
         maybe: events.filter((p) => p.type === "ProductIdentified" && obj(p.data) && p.data.certainty !== "confirmed" && [].concat(p.data.receiptLines || []).includes(e.data.receiptLine))
-          .map((p) => p.ref.barcode + " (" + (p.data.confidence || "low") + ")"),
+          .map((p) => (p.ref?.barcode || "a scan") + " (" + (p.data.confidence || "low") + ")"),
         notes: [typeof e.data.note === "string" ? e.data.note : "", sub ? sub.data.got + " " + (sub.data.relation || "instead of") + " " + sub.data.for + (sub.data.confidence === "certain" ? "." : " (inferred, not certain).") : ""].filter(Boolean),
       };
     });
@@ -137,27 +137,46 @@ const HISTORY = (() => {
 
 /* ===== bringing a trip list or a receipt file in ===== */
 const IMPORT = (() => {
+  const MAX_FILE_CHARS = 1_000_000, MAX_ENTRY_CHARS = 16_000;
+  const RECEIPT_KINDS = new Set(["PriceRecorded", "ProductIdentified", "SubstitutionRecorded", "TripTotalRecorded", "Retracted"]);
   /* The same file brought in on two phones names the same events, so nothing doubles. */
   const idFor = (kind, id) => (kind + "-" + String(id).replace(/[^A-Za-z0-9_-]/g, "_") + "-00000000").slice(0, 64);
-  function run(text) {
+  const obj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const optional = (v, ok) => v === undefined || v === null || ok(v);
+  const text = (v) => typeof v === "string" && !/\p{Cs}/u.test(v);
+  const named = (v) => text(v) && v.trim() !== "";
+  /* By code point, so an emoji is never cut in half. */
+  const clip = (s, n) => Array.from(s).slice(0, n).join("");
+
+  /* A list line as the event it makes, or null when it cannot be read. */
+  function listEntry(i, store) {
+    if (!obj(i) || !named(i.id) || !named(i.text) || !optional(i.qty, (q) => text(q) || Number.isFinite(q)) || !optional(store, text)) return null;
+    const match = Array.isArray(i.match) ? i.match.filter(text).slice(0, 20).map((m) => clip(m, 100)) : [];
+    return { id: idFor("trip", i.id), body: { type: "add", item: i.id, name: clip(i.text, 200), qty: clip(String(i.qty ?? ""), 50), store: clip(store || "", 100), match } };
+  }
+
+  /* A receipt line likewise. It is kept whole, so it is checked whole. */
+  function receiptEntry(e) {
+    if (!obj(e) || !named(e.id) || !RECEIPT_KINDS.has(e.type) || !optional(e.ref, obj) || !optional(e.data, obj) || !optional(e.corrects, text)) return null;
+    if (Outbox.deeperThan(e, 10)) return null;
+    let sound = true;
+    const size = JSON.stringify(e, (k, v) => { if (!text(k) || (typeof v === "string" && !text(v))) sound = false; return v; }).length;
+    return sound && size <= MAX_ENTRY_CHARS ? { id: idFor("rcpt", e.id), body: { type: "receipt", event: e } } : null;
+  }
+
+  /* Every entry is checked before the first event is made. */
+  function run(file) {
+    if (file.length > MAX_FILE_CHARS) throw new Error("That file is too big to be a list or receipt file.");
     let data;
-    try { data = JSON.parse(text); } catch (e) { throw new Error("That is not a list or receipt file."); }
-    let items = 0, receipts = 0;
-    if (data && Array.isArray(data.stores)) {
-      for (const g of data.stores) for (const i of g.items || []) {
-        if (!i || typeof i.id !== "string" || typeof i.text !== "string") continue;
-        HOUSE.emit({ type: "add", item: i.id, name: i.text, qty: String(i.qty ?? ""), store: String(g.name || ""), match: Array.isArray(i.match) ? i.match.filter((m) => typeof m === "string") : [] }, idFor("trip", i.id));
-        items++;
-      }
-    } else if (data && Array.isArray(data.events)) {
-      for (const e of data.events) {
-        if (!e || typeof e.id !== "string" || typeof e.type !== "string") continue;
-        HOUSE.emit({ type: "receipt", event: e }, idFor("rcpt", e.id));
-        receipts++;
-      }
-    }
-    if (!items && !receipts) throw new Error("That file has no list items or receipt lines.");
-    return items ? `Brought in ${items} list items.` : `Brought in ${receipts} receipt lines.`;
+    try { data = JSON.parse(file); } catch (e) { throw new Error("That is not a list or receipt file."); }
+    const isList = obj(data) && Array.isArray(data.stores);
+    const lines = (g) => (obj(g) && Array.isArray(g.items ?? []) ? (g.items ?? []).map((i) => listEntry(i, g.name)) : [null]);
+    const found = isList ? data.stores.flatMap(lines)
+      : obj(data) && Array.isArray(data.events) ? data.events.map(receiptEntry) : [];
+    const good = found.filter(Boolean), bad = found.length - good.length;
+    if (!good.length) throw new Error("That file has no list items or receipt lines.");
+    for (const { id, body } of good) HOUSE.emit(body, id);
+    return `Brought in ${good.length} ${isList ? "list items" : "receipt lines"}.` + (bad ? ` ${bad} could not be read and ${bad === 1 ? "was" : "were"} left out.` : "");
   }
   return { run };
 })();

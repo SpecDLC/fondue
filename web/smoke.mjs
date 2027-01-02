@@ -22,6 +22,9 @@ function call(cmd) {
   return JSON.parse(s);
 }
 
+// A flag that ships switched on must be compiled into this build, or its switch does nothing.
+const missing = call({ op: "household", cook: "patrick", events: [] }).data.flags.filter((f) => f.default_on && !f.compiled_in).map((f) => f.id);
+if (missing.length) throw new Error("default-on flags not compiled into the wasm: " + missing.join(", "));
 const [seed] = readOut(x.fd_seed());
 console.log("exports:", Object.keys(x).join(", "));
 console.log("load:", JSON.stringify(call({ op: "load", events: JSON.parse(seed) }).data));

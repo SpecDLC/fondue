@@ -130,7 +130,7 @@ fn finishing_a_trip_clears_the_cart_and_remembers_the_price() {
     let trip = vec![soup.clone(), cart, price("p1", Some("96385074"), 399, "Aldi")];
     let l = list(&trip);
     assert_eq!(l["trip_cents"], 399);
-    assert_eq!((l["store"].as_str().unwrap(), row(&l, "milk")["paid"]["cents"].as_u64().unwrap()), ("Aldi", 399));
+    assert_eq!((row(&l, "milk")["paid"]["store"].as_str().unwrap(), row(&l, "milk")["paid"]["cents"].as_u64().unwrap()), ("Aldi", 399));
     let mut after = trip.clone();
     after.push(json!({"type": "clear_cart"}));
     let l = list(&after);
@@ -145,8 +145,10 @@ fn finishing_a_trip_clears_the_cart_and_remembers_the_price() {
 }
 
 #[test]
-fn a_price_taken_back_with_its_item_is_not_remembered_and_the_default_store_is_costco() {
-    assert_eq!(list(&[])["store"], "Costco");
+fn a_price_taken_back_with_its_item_is_not_remembered_and_there_is_no_default_store() {
+    assert_eq!(list(&[])["store"], "");
+    let guessed = list(&[price("p0", None, 399, "Costco")]);
+    assert_eq!((&guessed["store"], &guessed["stores"]), (&json!(""), &json!([])), "the store an older page stamped on a price is not offered");
     let l = list(&[milk("Soup", "1 cup"), price("p1", None, 399, "Costco"), json!({"type": "uncart", "key": "c:milk"})]);
     assert!(row(&l, "milk")["last_cents"].is_null());
     // The same purchase id corrects a price.

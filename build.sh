@@ -34,7 +34,7 @@ style, script = "", ""
 if app.is_dir():
     style = (app / "app.css").read_text(encoding="utf-8")
     outbox = re.sub(r"^export ", "", pathlib.Path("web/sync/outbox.js").read_text(encoding="utf-8"), flags=re.M)
-    script = "const Outbox = (() => {\n" + outbox + "\nreturn { createOutbox, memoryStore };\n})();\n"
+    script = "const Outbox = (() => {\n" + outbox + "\nreturn { createOutbox, memoryStore, deeperThan, dated };\n})();\n"
     script += "".join((app / name).read_text(encoding="utf-8") for name in ("household.js", "scan.js", "trip.js", "history.js"))
     assert "</script" not in script.lower(), "the app code must not close the script element"
 for mark, text in (("/* __APP_CSS__ */\n", style), ("/* __APP_JS__ */\n", script), ("__WASM_B64__", base64.b64encode(wasm).decode())):
@@ -52,8 +52,36 @@ EOF
 if [ -d web/app ]; then
   python3 web/build_shell.py dist/fondue-demo.html dist
 fi
-# Workers static assets: serve the page as text/html; charset=utf-8 (belt and braces with the meta tag).
-cp web/_headers dist/_headers
+# Workers static assets: response headers. The content security policy names the page's inline blocks by hash,
+# so it is written from the page just built.
+python3 - <<'PY'
+import base64, hashlib, html.parser, pathlib
+
+class Inline(html.parser.HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.open, self.blocks = None, {"script": [], "style": []}
+    def handle_starttag(self, tag, attrs):
+        if tag in self.blocks:
+            assert not dict(attrs), f"an inline <{tag}> with attributes is not covered by the policy"
+            self.open = (tag, [])
+    def handle_data(self, data):
+        if self.open:
+            self.open[1].append(data)
+    def handle_endtag(self, tag):
+        if self.open and tag == self.open[0]:
+            self.blocks[tag].append("".join(self.open[1]))
+            self.open = None
+
+page = Inline()
+page.feed(pathlib.Path("dist/fondue-demo.html").read_bytes().decode("utf-8"))
+headers = pathlib.Path("web/_headers").read_text(encoding="utf-8")
+for mark, tag in (("__SCRIPT_HASHES__", "script"), ("__STYLE_HASHES__", "style")):
+    assert page.blocks[tag] and headers.count(mark) == 1, "web/_headers needs exactly one " + mark
+    headers = headers.replace(mark, " ".join("'sha256-" + base64.b64encode(hashlib.sha256(b.encode("utf-8")).digest()).decode() + "'" for b in page.blocks[tag]))
+assert max(map(len, headers.splitlines())) <= 2000, "a _headers line is too long for Workers static assets"
+pathlib.Path("dist/_headers").write_text(headers, encoding="utf-8")
+PY
 # Unknown paths and /favicon.ico are static files in dist/. wrangler.jsonc serves 404.html as the 404 body.
 python3 - <<'PY'
 import pathlib, struct

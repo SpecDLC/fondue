@@ -101,9 +101,9 @@ const TRIP = (() => {
   }
 
   function listPane() {
-    const g = groceryNow(), onList = call({ op: "shop", cook: COOK }), list = shopping();
+    const g = groceryNow(), onList = shopNow(), list = shopping();
     if (!onList.length && !list.rows.length) return EMPTY_LIST + addForm("", "list");
-    let h = onList.length ? `<ul class="ck-list gr-on">` + onList.map((l) => { const name = nameOf(l.recipe); return `<li><span><b>${esc(name)}</b> <span class="mono">${times(l.batches)}</span></span>
+    let h = onList.length ? `<ul class="ck-list gr-on">` + onList.map((l) => { const name = l.name; return `<li><span><b>${esc(name)}</b> <span class="mono">${times(l.batches)}</span></span>
       <input type="number" class="gr-screen" data-shop="${esc(l.recipe)}" min="0.25" max="100" step="any" inputmode="decimal" value="${esc(fmtNum(l.batches))}" aria-label="Batches of ${esc(name)}">
       <button type="button" class="act" data-act="gr-remove" data-id="${esc(l.recipe)}" aria-label="Take ${esc(name)} off the list">Remove</button></li>`; }).join("") + `</ul>` : "";
     h += listProblems(g) + rowsHtml(list, g, false) + addForm("", "list") + listSources(g);
@@ -114,11 +114,24 @@ const TRIP = (() => {
     return h;
   }
 
+  const lastTrip = () => HOUSE.view().trips.at(-1);
+  const itemCount = (n) => n + (n === 1 ? " item" : " items");
   function finishControl(done, list) {
     if (!done) finishing = false;
     if (!finishing) return done ? `<div class="ck-row gr-screen"><button type="button" class="act" data-trip="finish">Finish trip</button></div>` : "";
-    return `<div class="untick" role="group" aria-label="Finish the trip"><b>Take ${done === 1 ? "the ticked item" : "the " + done + " ticked items"} off the list?</b>
-      <span class="ck-row"><button type="button" class="act" data-trip="finish-no">Cancel</button> <button type="button" class="act primary" data-trip="finish-yes">Finish trip</button></span></div>`;
+    const shared = [...new Set(list.rows.filter((r) => r.in_cart).map((r) => r.store))];
+    const store = drafts["finish-store"] ?? ((shared.length === 1 && shared[0]) || lastTrip()?.store || "");
+    return `<form class="untick" data-finish aria-label="Finish the trip"><b>Take ${done === 1 ? "the ticked item" : "the " + done + " ticked items"} off the list?</b>
+      <label class="field"><span class="cap">Store</span><input type="text" required list="finish-stores" data-draft="finish-store" value="${esc(store)}" placeholder="Where did you shop?" autocomplete="off" enterkeyhint="done"></label>
+      <datalist id="finish-stores">${list.stores.map((s) => `<option value="${esc(s)}"></option>`).join("")}</datalist>
+      <span class="ck-row"><button type="button" class="act" data-trip="finish-no">Cancel</button> <button type="submit" class="act primary" data-trip="finish-yes">Finish trip</button></span></form>`;
+  }
+  /* The trip just finished, until something new is ticked. */
+  function finishedControl() {
+    const t = lastTrip();
+    if (!t || !t.can_undo) return "";
+    return `<div class="ck-row gr-note gr-screen" id="trip-finished" role="status"><span>Finished${t.store ? " at " + esc(t.store) : ""}: ${itemCount(t.bought.length)}</span>
+      <button type="button" class="act" data-trip="finish-undo" aria-label="Undo finishing the trip">Undo</button></div>`;
   }
 
   function tripPane() {
@@ -130,6 +143,7 @@ const TRIP = (() => {
     if (flag("price_entry") && list.trip_cents) h += `<p class="ck-meta"><b>This trip</b><span class="mono">${dollars(list.trip_cents)}</span></p>`;
     h += rowsHtml(list, g, true);
     if (list.rows.length) h += untickControl(done) + finishControl(done, list);
+    h += finishedControl();
     h += listProblems(g) + listSources(g);
     if (flag("scanner")) h += `<div class="thumb gr-screen trip-scan"><button type="button" class="act primary" data-trip="scan">Scan</button><button type="button" class="act" data-trip="type">Type code</button></div>`;
     return h;
@@ -154,6 +168,31 @@ const TRIP = (() => {
     if (cents === null) return toast("A price is a number, like 3.49.", true);
     if (cents === paidFor(purchase)) return;
     HOUSE.emit({ type: "price", purchase, key: row.key, code: code || null, cents, store: row.store || shopping().store });
+  }
+
+  /* What the record of a trip keeps of a ticked line. */
+  function purchase(r) {
+    const line = { key: r.key, name: r.name };
+    if (amountOf(r)) line.amount = amountOf(r);
+    if (r.code) line.code = r.code;
+    if (r.scans.length) line.scans = r.scans;
+    if (r.instead.length) line.instead = r.instead;
+    if (r.paid?.cents) line.cents = r.paid.cents;
+    return line;
+  }
+  function finish(input) {
+    const store = input.value.trim();
+    if (!store) { input.value = ""; delete drafts["finish-store"]; return input.reportValidity(); }
+    /* Only the lines on this screen: one another phone ticks meanwhile stays. */
+    const keys = [...document.querySelectorAll("#sec-trip li.done[data-item]")].map((li) => li.dataset.item);
+    const rows = new Map(shopping().rows.map((r) => [r.key, r]));
+    HOUSE.emit({ type: "clear_cart", keys, store, bought: keys.filter((k) => rows.has(k)).map((k) => purchase(rows.get(k))) });
+    finishing = false; render();
+  }
+  function undoFinish() {
+    const t = lastTrip();
+    if (t && t.can_undo) HOUSE.emit({ type: "clear_cart", keys: [], undoes: t.id });
+    render();
   }
 
   let toastTimer = 0;
@@ -199,13 +238,15 @@ const TRIP = (() => {
     else { say("Type a 4–5 digit produce PLU or a UPC/EAN barcode."); $("sh-code").focus(); }
   }
 
-  /* The one line a scan plainly is. A tie is not a match: better to ask. */
-  function best(code) {
-    const c = shopping(code).scanned.candidates;
-    return c.length && (c.length === 1 || c[0].score > c[1].score) ? rowBy(c[0].key) : null;
+  /* The newest word on what a barcode is, among those the engine could read. Only one a person picked (`confirmed`) ticks by itself. */
+  function lastLink(code) {
+    const unread = HOUSE.view().unreadable;
+    return HOUSE.events().filter((e) => e.body.type === "link" && e.body.code === code && !unread.includes(e.id)).pop()?.body;
   }
-  function linkedInstead(code) {
-    return HOUSE.events().filter((e) => e.body.type === "link" && e.body.code === code).pop()?.body.instead === true;
+  /* What Undo writes to put that link back, confirmed or not, under the row's present key. */
+  function linkNow(code) {
+    const { instead, confirmed } = lastLink(code) || {};
+    return { type: "link", code, key: shopping().links[code] ?? null, instead, confirmed };   /* `emit` leaves out what is undefined */
   }
   /* Only a signed-in phone asks anyone what a barcode is. */
   async function lookUp(code) {
@@ -219,37 +260,36 @@ const TRIP = (() => {
   function newScan(code, at) {
     return { id: HOUSE.emit({ type: "scan", code, at }), code, at };
   }
-  async function scanned(code) {
-    const mine = ++turn;
+  function scanned(code) {
+    turn++;
     SCAN.stop($("trip-video"));
     /* This grower's sticker carries a barcode that does not contain its produce number. */
     if (code === "0095829815881" && !shopping().links[code]) code = "4065";
     const scan = newScan(code, Date.now());
-    const linked = shopping(code).scanned.linked;
-    if (linked) return assign(scan, rowBy(linked), { instead: linkedInstead(code) });   /* works with no signal */
+    const linked = shopping(code).scanned.linked, link = lastLink(code);
+    if (linked && link?.confirmed === true) return assign(scan, rowBy(linked), { instead: link.instead === true });   /* works with no signal */
     if (SCAN.isPlu(code)) {
       const p = SCAN.pluProduct(code);
       if (p && !productOf(code)) HOUSE.emit({ type: "product", code, at: scan.at, source: "plu", name: p.name, categories: p.categories });
-      const match = p && best(code);
-      return match ? assign(scan, match) : picker(scan, p ? "" : "This PLU is not in the built-in produce list. Add it by name or pick an item.", false);
+      return picker(scan, p ? "" : "This PLU is not in the built-in produce list. Add it by name or pick an item.", false);
     }
-    let found = { enabled: false };
-    if (!productOf(code) && HOUSE.signedIn && flag("product_lookup")) {
-      sheet(`<h2>Looking up…</h2><p class="mono">${esc(code)}</p><button type="button" class="act wide" id="sh-nowait">Don't wait, pick the item</button><button type="button" class="act wide" id="sh-cancel">Cancel</button>`);
-      on("sh-cancel", () => { HOUSE.emit({ type: "decide", scan: scan.id, at: Date.now(), key: null }); closeSheet(); render(); });
-      on("sh-nowait", () => { turn++; picker(scan, "", false); });
-      found = await lookUp(code);
-      if (mine !== turn) return;
+    if (productOf(code)) return picker(scan, "", false);
+    if (!HOUSE.signedIn || !flag("product_lookup")) return picker(scan, "No product name found for this barcode.", false);
+    /* The shopper can pick while the name is on its way. */
+    scan.looking = true;
+    picker(scan, "", false);
+    lookUp(code).then((found) => {
       if (found?.found) HOUSE.emit({ type: "product", code, at: Date.now(), source: "openfoodfacts", name: found.name, brand: found.brand, generic: found.generic, categories: found.categories });
       else if (found?.enabled) HOUSE.emit({ type: "miss", code, at: Date.now(), source: "openfoodfacts" });
-    }
-    const known = productOf(code), match = known && best(code);
-    if (match) return assign(scan, match);
-    picker(scan, known ? "" : found === null ? "Could not look it up just now." : "No product name found for this barcode.", false);
+      scan.looking = false;
+      scan.lookup = found === null ? "Could not look it up just now." : "No product name found for this barcode.";
+      if (picking?.scan === scan && picking.el.isConnected && dialog().open) picker(scan, picking.why, picking.instead);
+      if (found?.found) HOUSE.redraw();
+    });
   }
 
   const nameFor = (code) => productOf(code)?.name || "";
-  const head = (code) => { const p = productOf(code); return `<p><b>${esc(p?.name || "Unknown product")}</b>${p?.brand ? " · " + esc(p.brand) : ""}<span class="note mono">${esc(code)}</span></p>`; };
+  const head = (code, unnamed = "Unknown product") => { const p = productOf(code); return `<p><b>${esc(p?.name || unnamed)}</b>${p?.brand ? " · " + esc(p.brand) : ""}<span class="note mono">${esc(code)}</span></p>`; };
   const needsPhotos = (code) => { const p = productOf(code); return flag("catch_up") && (!p || p.unverified); };
   const photoButton = (code) => (needsPhotos(code) ? `<button type="button" class="act wide" id="sh-photos">📷 Front / Back photos</button><p id="sh-photonote" role="status" class="note"></p>` : "");
   function wirePhotos(code, back) { on("sh-photos", () => photos(code, back)); }
@@ -257,9 +297,9 @@ const TRIP = (() => {
 
   function assign(scan, row, { instead = false, added = false, linkBefore } = {}) {
     if (!row) return picker(scan, "That line is no longer on the list.", false);
-    const already = row.in_cart, previous = linkBefore !== undefined ? linkBefore : shopping().links[scan.code] ?? null;
+    const already = row.in_cart, previous = linkBefore !== undefined ? linkBefore : linkNow(scan.code);
     HOUSE.emit({ type: "cart", key: row.key, had: row.amount, code: scan.code, scan: scan.id, instead });
-    HOUSE.emit({ type: "link", code: scan.code, key: row.key, instead });
+    HOUSE.emit({ type: "link", code: scan.code, key: row.key, instead, confirmed: true });
     HOUSE.emit({ type: "decide", scan: scan.id, at: Date.now(), key: row.key, item: row.name });
     lastStore = row.store || lastStore;
     if (navigator.vibrate) navigator.vibrate(80);
@@ -283,7 +323,7 @@ const TRIP = (() => {
     /* Take this scan back: only what it alone put in the cart leaves, and the barcode means what it did before. */
     const takeBack = () => {
       HOUSE.emit({ type: "void", scan: scan.id, at: Date.now() });
-      HOUSE.emit({ type: "link", code: scan.code, key: how.previous });
+      HOUSE.emit(how.previous);
       if (how.added && how.ownRow) HOUSE.emit({ type: "remove", key });
     };
     const again = (then) => { takeBack(); then(newScan(scan.code, scan.at)); render(); };
@@ -296,20 +336,29 @@ const TRIP = (() => {
     wirePhotos(scan.code, () => resultCard(scan, key, how));
   }
 
+  let picking = null;   /* the picker last drawn; its `el` leaves the page when anything else is shown */
   function picker(scan, why, instead) {
-    const list = shopping();
+    const list = shopping(scan.code), { linked, candidates } = list.scanned;
+    /* An older link nobody confirmed, else what the name could mean. A confirmed one here was just turned down. */
+    const old = linked ? lastLink(scan.code) : null;
+    const guessed = linked ? (old?.confirmed === true ? [] : [linked]) : candidates.map((c) => c.key);
+    const swapped = guessed.length > 0 && old?.instead === true;   /* confirming an older "instead of" keeps it one */
+    const pick = (r, kind, lead = "") => `<button type="button" class="act wide${kind}" data-pick="${esc(r.key)}">${r.in_cart ? "✓ " : ""}${lead}${esc([amountOf(r), r.name].filter(Boolean).join(" "))}</button>`;
+    const first = guessed.map((key) => list.rows.find((r) => r.key === key)).filter(Boolean).map((r) => pick(r, " primary", swapped && !instead ? "Instead of " : "")).join("");
     const rows = groups(list).map((store) => {
-      const here = list.rows.filter((r) => r.store === store);
-      return here.length ? (store ? `<h2>${esc(store)}</h2>` : "") + here.map((r) => `<button type="button" class="act wide" data-pick="${esc(r.key)}">${r.in_cart ? "✓ " : ""}${esc([amountOf(r), r.name].filter(Boolean).join(" "))}</button>`).join("") : "";
+      const here = list.rows.filter((r) => r.store === store && !guessed.includes(r.key));
+      return here.length ? (store ? `<h2>${esc(store)}</h2>` : "") + here.map((r) => pick(r, "")).join("") : "";
     }).join("");
-    sheet(`<h2>${instead ? "Got this instead of…" : "Which item is this?"}</h2>${head(scan.code)}${why ? `<p>${esc(why)}</p>` : ""}${photoButton(scan.code)}
-      <button type="button" class="act wide primary" id="sh-add">Add to list (ticked)</button>
+    const note = why || (productOf(scan.code) ? "" : scan.lookup);
+    sheet(`<h2>${instead ? "Got this instead of…" : "Which item is this?"}</h2>${head(scan.code, scan.looking ? "Looking up the name…" : undefined)}${note ? `<p>${esc(note)}</p>` : ""}${first}${photoButton(scan.code)}
+      <button type="button" class="act wide${first ? "" : " primary"}" id="sh-add">Add to list (ticked)</button>
       <button type="button" class="act wide" id="sh-mode">${instead ? "Back to “Which item is this?”" : "Instead of…"}</button>
       <button type="button" class="act wide" id="sh-skip">Skip</button>${rows}`);
+    picking = { scan, why, instead, el: $("sh-mode") };
     on("sh-add", () => addFromScan(scan));
     on("sh-mode", () => picker(scan, why, !instead));
     on("sh-skip", () => { HOUSE.emit({ type: "decide", scan: scan.id, at: Date.now(), key: null }); closeSheet(); render(); });
-    for (const b of dialog().querySelectorAll("[data-pick]")) b.onclick = () => assign(scan, rowBy(b.dataset.pick), { instead });
+    for (const b of dialog().querySelectorAll("[data-pick]")) b.onclick = () => assign(scan, rowBy(b.dataset.pick), { instead: instead || (swapped && b.dataset.pick === linked) });
     wirePhotos(scan.code, () => picker(scan, why, instead));
   }
 
@@ -329,14 +378,14 @@ const TRIP = (() => {
       const name = $("sh-name").value.trim(), price = $("sh-price") ? $("sh-price").value : "";
       if (!name) return $("sh-name").focus();
       if (!productOf(scan.code)) HOUSE.emit({ type: "product", code: scan.code, at: Date.now(), source: "manual", name });
-      const previous = shopping().links[scan.code] ?? null;
+      const previous = linkNow(scan.code);
       const row = addItem(name, $("sh-store").value, { scan: scan.id });
       if (!row) return toast("That could not be added.", true);
       if (price.trim()) savePrice(scan.id, row, scan.code, price);
       const ownRow = row.items.length === 1 && row.needs.length === 1;
       assign(scan, row, { added: true, linkBefore: previous });
       /* Undo takes a new line away again, not only its tick. */
-      on("sh-undo", () => { HOUSE.emit({ type: "void", scan: scan.id, at: Date.now() }); HOUSE.emit({ type: "link", code: scan.code, key: previous }); if (ownRow) HOUSE.emit({ type: "remove", key: row.key }); closeSheet(); render(); });
+      on("sh-undo", () => { HOUSE.emit({ type: "void", scan: scan.id, at: Date.now() }); HOUSE.emit(previous); if (ownRow) HOUSE.emit({ type: "remove", key: row.key }); closeSheet(); render(); });
     };
   }
 
@@ -447,6 +496,22 @@ const TRIP = (() => {
     on("sh-done", () => { closeSheet(); render(); });
   }
 
+  /* ---------- finished trips, above the scans in History ---------- */
+  function boughtLine(b) {
+    const swapped = (b.instead || []).map((id) => { const code = HOUSE.body(id)?.code || b.code; return "got " + (nameFor(code) || "item " + code) + " instead"; });
+    const price = b.cents && flag("price_entry") ? dollars(b.cents) : "";
+    return `<span class="note">${esc([[b.amount, b.name].filter(Boolean).join(" "), price, ...swapped].filter(Boolean).join(" · "))}</span>`;
+  }
+  function showHistory() {
+    HISTORY.show();
+    const trips = HOUSE.view().trips.slice().reverse(), top = dialog().querySelector(".sheet-head");
+    if (!trips.length || !top) return;
+    const when = (at) => new Date(at).toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+    top.insertAdjacentHTML("afterend", `<div class="sheet-form" id="trip-past"><h2>Finished trips</h2>
+      ${trips.map((t, i) => `<details${i ? "" : " open"}><summary>${esc([when(t.at), t.store, itemCount(t.bought.length)].filter(Boolean).join(" · "))}</summary><div class="log">${t.bought.map(boughtLine).join("")}</div></details>`).join("")}</div>
+      <h2>Scans</h2>`);
+  }
+
   /* ---------- wiring ---------- */
   function route() { if (dialog()) closeSheet(); finishing = false; }
   function start() {
@@ -469,6 +534,7 @@ const TRIP = (() => {
       render();
     });
     views.addEventListener("submit", (ev) => {
+      if (ev.target.matches("form[data-finish]")) { ev.preventDefault(); return finish(ev.target.querySelector("input")); }
       const form = ev.target.closest("form[data-add]");
       if (!form) return;
       ev.preventDefault();
@@ -495,16 +561,12 @@ const TRIP = (() => {
         render();
         undoToast("Removed " + r.name, () => HOUSE.emit({ type: "restore", key }));
       } else if (what === "restore") { HOUSE.emit({ type: "restore", key }); $("trip-toast").hidden = true; render(); }
-      else if (what === "finish") { finishing = true; render(); }
+      else if (what === "finish") { finishing = true; delete drafts["finish-store"]; render(); document.querySelector("form[data-finish]")?.scrollIntoView({ block: "nearest" }); }
       else if (what === "finish-no") { finishing = false; render(); }
-      else if (what === "finish-yes") {
-        /* Only the lines on this screen: one another phone ticks meanwhile stays. */
-        const keys = [...document.querySelectorAll("#sec-trip li.done[data-item]")].map((li) => li.dataset.item);
-        HOUSE.emit({ type: "clear_cart", keys });
-        finishing = false; render();
-      } else if (what === "scan") openScan(true);
+      else if (what === "finish-undo") undoFinish();
+      else if (what === "scan") openScan(true);
       else if (what === "type") openScan(false);
-      else if (what === "history") HISTORY.show();
+      else if (what === "history") showHistory();
       else if (what === "catchup") catchUp();
     });
   }

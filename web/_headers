@@ -1,4 +1,10 @@
-# Workers static assets: custom response headers (copied into dist/ by build.sh).
+# Workers static assets: custom response headers (copied into dist/ by build.sh, which fills in the
+# hashes of the page's own inline script and style).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' __SCRIPT_HASHES__ https://static.cloudflareinsights.com; style-src 'self' __STYLE_HASHES__ https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
 # Declare UTF-8 so the page never renders as mojibake.
 /
   Content-Type: text/html; charset=utf-8

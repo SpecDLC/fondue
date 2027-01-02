@@ -7,6 +7,36 @@ const BATCH_CHARS = 800_000; // the server takes 1 MB a request
 const KEEPALIVE_LIMIT = 60_000; // browsers cap keepalive request bodies at 64 KiB
 export const MAX_TRIES = 5; // times the server may fail to take an event before it waits for a person
 export const MAX_RETRIES = 6; // automatic retries of a failing connection, with doubling delays
+const MIN_TS = Date.UTC(2020, 0, 1); // the server refuses a time before this
+const MAX_AHEAD = 23 * 3_600_000; // and one more than a day ahead; stay inside that
+const MAX_DEPTH = 64; // far past any real event
+
+// Whether `value` nests deeper than `limit`. A loop, not recursion: what it looks for would overflow that.
+export function deeperThan(value, limit) {
+  const todo = [[value, 1]];
+  while (todo.length) {
+    const [v, depth] = todo.pop();
+    if (v === null || typeof v !== "object") continue;
+    if (depth > limit) return true;
+    for (const child of Object.values(v)) todo.push([child, depth + 1]);
+  }
+  return false;
+}
+
+/* Changes from before the household log are numbered 1, 2, 3…. The same order, as times the server takes.
+   They count from the earliest such time, not from now, so what the household has done since stays after them. */
+export const dated = (ts) => (ts < MIN_TS ? MIN_TS + Math.max(0, ts) : ts);
+
+/* An earlier page kept those numbers in unsent rows, and the server may have refused a row for it. A sent
+   row stays as it is: it matches the copy every other phone has. */
+function redated(r) {
+  if (r.state === "sent" || !(r.client_ts < MIN_TS)) return r;
+  const again = r.state === "rejected" && r.rejected === "bad client_ts";
+  return { ...r, client_ts: dated(r.client_ts), ...(again ? { state: "pending", tries: 0 } : null) };
+}
+
+// A body too deep to copy or store is dropped here. The engine counts it as unreadable.
+const tame = (r) => (deeperThan(r.body, MAX_DEPTH) ? { ...r, body: { type: "unreadable" } } : r);
 
 export function memoryStore() {
   const rows = new Map(), meta = new Map(), blobs = new Map();
@@ -55,13 +85,17 @@ export function idbStore(name = "fondue-household") {
 }
 
 // IndexedDB when it opens, memory when it is missing or refuses (some private modes).
+// `volatile` turns true on that fallback, so the page can say changes will not be kept.
 export function defaultStore() {
-  if (!globalThis.indexedDB) return memoryStore();
+  if (!globalThis.indexedDB) return { ...memoryStore(), volatile: true };
   const idb = idbStore();
-  let chosen;
-  const pick = () => (chosen ??= idb.get("device").then(() => idb, () => memoryStore()));
+  let chosen, volatile = false;
+  const pick = () => (chosen ??= idb.get("device").then(() => idb, () => { volatile = true; return memoryStore(); }));
   const via = (name) => async (...args) => (await pick())[name](...args);
-  return Object.fromEntries(["all", "put", "get", "set", "blobs", "putBlob", "removeBlob"].map((name) => [name, via(name)]));
+  return {
+    ...Object.fromEntries(["all", "put", "get", "set", "blobs", "putBlob", "removeBlob"].map((name) => [name, via(name)])),
+    get volatile() { return volatile; },
+  };
 }
 
 const uuid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -83,10 +117,22 @@ export function createOutbox({
   let clock = 0, position = 0, device = "", household;
   let failures = 0, trouble = ""; // why the last round failed
 
+  /* Follow other clocks, but not one so far ahead that the server would refuse what this phone stamps next. */
+  const seen = (ts) => { if (Number.isFinite(ts) && ts <= now() + MAX_AHEAD) clock = Math.max(clock, ts); };
+  /* A clock that once ran fast leaves times far ahead, which the server would refuse. */
+  const stamp = (ts) => Math.min(ts, now() + MAX_AHEAD);
+
   const load = () => (loading ??= (async () => {
-    for (const r of await store.all()) rows.set(r.id, r);
+    const fixed = [];
+    for (const r of await store.all()) {
+      const row = redated(r);
+      if (row !== r) fixed.push(row);
+      rows.set(row.id, tame(row));
+    }
+    // Should this write fail, the rows are right in memory and the next load writes them.
+    if (fixed.length) await store.put(fixed).catch(() => {});
     for (const b of await store.blobs()) blobs.set(b.id, b);
-    for (const r of rows.values()) clock = Math.max(clock, r.client_ts);
+    for (const r of rows.values()) seen(r.client_ts);
     position = (await store.get("cursor")) ?? 0;
     household = await store.get("household");
     device = await store.get("device");
@@ -109,7 +155,7 @@ export function createOutbox({
       : trouble ? (trouble === "offline" ? "offline" : "retrying")
       : running && pending ? "sending"
       : "idle";
-    return { state, pending, stuck, held, rejected: inState("rejected").length };
+    return { state, pending, stuck, held, rejected: inState("rejected").length, volatile: store.volatile === true };
   }
   const tell = () => onStatus(status());
 
@@ -122,8 +168,8 @@ export function createOutbox({
   // `held` events were made while signed out: they stay here until someone says to add them.
   async function enqueue(body, { id = uuid(), refs = null, client_ts, held = false } = {}) {
     await load();
-    const ts = client_ts ?? tick();
-    clock = Math.max(clock, ts);
+    const ts = dated(client_ts ?? tick()); // an earlier page's journal may still hold 1, 2, 3…
+    seen(ts);
     if (!rows.has(id)) await write([{ id, device, client_ts: ts, body, refs, state: held ? "held" : "pending", tries: 0 }]);
     tell();
     return id;
@@ -160,7 +206,7 @@ export function createOutbox({
 
   async function round(sending) {
     const batch = sending ? nextBatch() : [];
-    const body = JSON.stringify({ since: position, household, events: batch.map(wire) });
+    const body = JSON.stringify({ since: position, household, events: batch.map((r) => ({ ...wire(r), client_ts: stamp(r.client_ts) })) });
     let res;
     try {
       res = await send(url, {
@@ -183,10 +229,11 @@ export function createOutbox({
       return { ok: false, reason: "server", status: res.status };
     }
     // The caller saves what came down before anything is forgotten. If it throws, the next sync repeats the round.
-    await onEvents(data.events);
+    const events = data.events.map(tame);
+    await onEvents(events);
     const came = [];
-    for (const e of data.events) {
-      clock = Math.max(clock, e.client_ts);
+    for (const e of events) {
+      seen(e.client_ts);
       const mine = rows.get(e.id);
       // The server's copy is the one every phone has: the first write of an id won.
       if (mine?.state !== "sent") came.push({ ...mine, ...wire(e), state: "sent", tries: 0 });
